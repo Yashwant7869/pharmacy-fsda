@@ -5,6 +5,7 @@ import { Download, Printer } from 'lucide-react';
 import { QRCodeCanvas } from 'qrcode.react';
 import { useOwner } from '@/components/admin/OwnerContext';
 import { Alert } from '@/components/ui/basics';
+import { pageUrl } from '@/lib/client/api';
 import { drawPoster } from '@/lib/client/poster';
 import { t } from '@/lib/i18n';
 
@@ -15,7 +16,7 @@ export default function QRPosterPage() {
   const [image, setImage] = useState('');
   const posterRef = useRef<HTMLCanvasElement>(null);
   const qrRef = useRef<HTMLCanvasElement>(null);
-  const url = publicUrl ?? (typeof window === 'undefined' ? '' : `${window.location.origin}/tenant/${pharmacy.subdomain}`);
+  const url = pageUrl(publicUrl, pharmacy.subdomain);
 
   useEffect(() => {
     let cancelled = false;
@@ -42,10 +43,10 @@ export default function QRPosterPage() {
       <h1 className="no-print text-2xl font-bold">{t('admin.qr_poster', lang)}</h1>
       {!publicUrl && (
         <div className="no-print">
-          <Alert kind="warning">
+          <Alert kind="info">
             {L(
-              'Your final web address is not set up yet. Print the poster after Websyntics confirms it.',
-              'आपका अंतिम वेब पता अभी तय नहीं है। वेबसिंटिक्स की पुष्टि के बाद ही पोस्टर प्रिंट करें।',
+              'This is your free web address. You can print the poster now; the QR code keeps working if you add your own domain later.',
+              'यह आपका मुफ़्त वेब पता है। पोस्टर अभी प्रिंट कर सकते हैं; बाद में अपना डोमेन जोड़ने पर भी यह QR कोड चलता रहेगा।',
             )}
           </Alert>
         </div>

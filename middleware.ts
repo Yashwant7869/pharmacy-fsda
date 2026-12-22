@@ -6,7 +6,8 @@
  * runtime, which OpenNext on Cloudflare supports only experimentally.
  */
 import { NextResponse, type NextRequest } from 'next/server';
-import { classifyHost } from '@/lib/hosts';
+import { getCloudflareContext } from '@opennextjs/cloudflare';
+import { classifyHost, configuredDomain } from '@/lib/hosts';
 
 export const config = {
   // Pages only. Certificate checks under /.well-known must not reach the Worker at
@@ -36,13 +37,29 @@ function securityHeaders(): Record<string, string> {
   };
 }
 
-export default function middleware(request: NextRequest) {
+/** Whether a pharmacy uses this domain. On a database error, assume so: its page then offers a retry. */
+async function isPharmacyDomain(domain: string): Promise<boolean> {
+  try {
+    const { env } = getCloudflareContext();
+    return (await env.DB.prepare('SELECT 1 FROM pharmacies WHERE custom_domain = ?').bind(domain).first()) !== null;
+  } catch (error) {
+    console.error('Custom domain lookup failed:', error);
+    return true;
+  }
+}
+
+export default async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
-  const host = classifyHost(
+  let host = classifyHost(
     request.headers.get('host') ?? '',
     process.env.APP_DOMAIN,
     (process.env.PLATFORM_HOSTS ?? '').split(',').map((h) => h.trim()).filter(Boolean),
   );
+
+  // Without APP_DOMAIN, any attached domain that no pharmacy uses is the platform's own.
+  if (host.kind === 'custom' && !configuredDomain(process.env.APP_DOMAIN) && !(await isPharmacyDomain(host.domain))) {
+    host = { kind: 'platform' };
+  }
 
   let response: NextResponse;
   const notFound = () => NextResponse.rewrite(new URL('/page-not-found', request.url));

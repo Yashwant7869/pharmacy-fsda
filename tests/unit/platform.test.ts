@@ -17,12 +17,17 @@ describe('host routing', () => {
     expect(at('rx.cityhospital.in')).toEqual({ kind: 'custom', domain: 'rx.cityhospital.in' });
   });
 
-  it('treats local, preview, workers.dev and unconfigured hosts as the platform', () => {
+  it('treats local, preview and workers.dev hosts as the platform, with or without a domain', () => {
     for (const host of ['localhost:8787', '127.0.0.1', 'x.workers.dev', '3000-abc.e2b.app']) {
       expect(at(host)).toEqual({ kind: 'platform' });
+      expect(classifyHost(host, '', ['e2b.app'])).toEqual({ kind: 'platform' });
     }
-    expect(classifyHost('shop.anything.com', '')).toEqual({ kind: 'platform' });
-    expect(classifyHost('shop.anything.com', 'yourdomain.com')).toEqual({ kind: 'platform' });
+  });
+
+  it('recognises attached domains while no platform domain is set', () => {
+    for (const unset of [undefined, '', 'yourdomain.com']) {
+      expect(classifyHost('rx.cityhospital.in', unset)).toEqual({ kind: 'custom', domain: 'rx.cityhospital.in' });
+    }
   });
 });
 

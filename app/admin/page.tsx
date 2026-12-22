@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { AlertTriangle, CheckCircle2, Circle, ExternalLink, Package, PackageCheck, PackageX, RefreshCw } from 'lucide-react';
 import { useOwner } from '@/components/admin/OwnerContext';
 import { Alert } from '@/components/ui/basics';
-import { api, errorMessage } from '@/lib/client/api';
+import { api, errorMessage, pageUrl } from '@/lib/client/api';
 import { complianceChecks } from '@/lib/compliance';
 import { daysSince, daysUntil, formatDate, isStockOverdue } from '@/lib/dates';
 import { t } from '@/lib/i18n';
@@ -20,7 +20,7 @@ export default function AdminDashboard() {
   const days = daysSince(pharmacy.last_stock_updated_at);
   const licenceDays = daysUntil(pharmacy.license_expiry_date);
   const checks = complianceChecks(pharmacy);
-  const pageUrl = publicUrl ?? `/tenant/${pharmacy.subdomain}`;
+  const publicPage = pageUrl(publicUrl, pharmacy.subdomain);
 
   const confirmStock = async () => {
     setBusy(true);
@@ -39,7 +39,7 @@ export default function AdminDashboard() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold">{t('admin.dashboard', lang)}</h1>
-        <a href={pageUrl} target="_blank" rel="noopener noreferrer" className="btn-secondary text-sm">
+        <a href={publicPage} target="_blank" rel="noopener noreferrer" className="btn-secondary text-sm">
           <ExternalLink className="h-4 w-4" aria-hidden /> {L('View public page', 'सार्वजनिक पेज देखें')}
         </a>
       </div>

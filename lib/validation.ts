@@ -92,6 +92,7 @@ export function customDomainProblem(domain: string, appDomain: string): string |
     domain.length <= 253 &&
     /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}$/.test(domain);
   if (!valid) return 'Enter a valid domain such as rx.cityhospital.com';
+  if (domain.endsWith('.workers.dev')) return 'Free workers.dev addresses work without being added here';
   if (appDomain && (domain === appDomain || domain.endsWith(`.${appDomain}`))) {
     return `Use the subdomain field for addresses under ${appDomain}`;
   }

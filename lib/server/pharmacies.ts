@@ -40,7 +40,7 @@ export function insertStatement(db: D1Database, values: PharmacyValues) {
     .bind(...columns.map((c) => values[c as keyof PharmacyValues] ?? null));
 }
 
-/** The pharmacy's public address, or null while no platform domain is configured. */
+/** The pharmacy's address on a real domain, or null when it uses the free one (see pageUrl in lib/client/api.ts). */
 export function publicUrl(env: CloudflareEnv, pharmacy: { subdomain: string; custom_domain: string | null }): string | null {
   if (pharmacy.custom_domain) return `https://${pharmacy.custom_domain}`;
   const domain = configuredDomain(env.APP_DOMAIN);
