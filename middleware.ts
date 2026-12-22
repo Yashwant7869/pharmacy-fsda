@@ -1,65 +1,69 @@
-import { NextRequest, NextResponse } from 'next/server';
+/**
+ * Shows a pharmacy's page on its subdomain or custom domain, and sets security
+ * headers. Authorization is enforced in the API routes, not here.
+ *
+ * Kept as middleware.ts rather than Next 16's proxy.ts: proxy.ts runs on the Node
+ * runtime, which OpenNext on Cloudflare supports only experimentally.
+ */
+import { NextResponse, type NextRequest } from 'next/server';
+import { classifyHost } from '@/lib/hosts';
 
 export const config = {
-  matcher: [
-    /*
-     * Match all paths except:
-     * - /api routes
-     * - /_next (Next.js internals)
-     * - /favicon.ico, /robots.txt, /sitemap.xml
-     * - Static files (images, css, js)
-     */
-    '/((?!api|_next|favicon\\.ico|robots\\.txt|sitemap\\.xml|.*\\.(?:svg|png|jpg|jpeg|gif|webp|css|js|woff|woff2)$).*)',
-  ],
+  // Pages only. Certificate checks under /.well-known must not reach the Worker at
+  // all, which needs a Cloudflare route with no Worker (see README).
+  matcher: ['/((?!api/|_next/|\\.well-known/|.*\\.(?:ico|png|jpg|jpeg|svg|webp|txt|xml|webmanifest)$).*)'],
 };
 
-export default async function middleware(request: NextRequest) {
-  const hostname = request.headers.get('host') || '';
-  const pathname = request.pathname;
-  
-  // Determine the app domain (strip port if present)
-  const appDomain = process.env.APP_DOMAIN || 'localhost:3000';
-  const baseDomain = appDomain.replace(/:\d+$/, '');
+function securityHeaders(): Record<string, string> {
+  const dev = process.env.NODE_ENV === 'development' ? " 'unsafe-eval'" : '';
+  return {
+    'Content-Security-Policy': [
+      "default-src 'self'",
+      `script-src 'self' 'unsafe-inline'${dev}`,
+      "style-src 'self' 'unsafe-inline'",
+      "img-src 'self' data: blob:",
+      "font-src 'self' data:",
+      "connect-src 'self'",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "form-action 'self'",
+      `frame-ancestors ${process.env.FRAME_ANCESTORS || "'none'"}`,
+    ].join('; '),
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=()',
+    'X-Content-Type-Options': 'nosniff',
+    'Strict-Transport-Security': 'max-age=31536000',
+  };
+}
 
-  // 1. Main app routes - yourdomain.com or app.yourdomain.com or localhost
-  if (
-    hostname === appDomain ||
-    hostname === baseDomain ||
-    hostname === `app.${baseDomain}` ||
-    hostname === 'localhost:3000' ||
-    hostname === 'localhost'
-  ) {
-    // Let it pass through to the normal Next.js routes
-    return NextResponse.next();
-  }
-
-  // 2. Check if it's a subdomain of the app domain (*.yourdomain.com)
-  const subdomainMatch = hostname.match(
-    new RegExp(`^([a-z0-9-]+)\\.${baseDomain.replace(/\./g, '\\.')}$`)
+export default function middleware(request: NextRequest) {
+  const { pathname } = request.nextUrl;
+  const host = classifyHost(
+    request.headers.get('host') ?? '',
+    process.env.APP_DOMAIN,
+    (process.env.PLATFORM_HOSTS ?? '').split(',').map((h) => h.trim()).filter(Boolean),
   );
 
-  if (subdomainMatch) {
-    const subdomain = subdomainMatch[1];
-    
-    // Don't treat 'app', 'www', 'admin', 'superadmin' as tenant subdomains
-    const reservedSubdomains = ['app', 'www', 'admin', 'superadmin', 'api'];
-    if (reservedSubdomains.includes(subdomain)) {
-      return NextResponse.next();
-    }
+  let response: NextResponse;
+  const notFound = () => NextResponse.rewrite(new URL('/page-not-found', request.url));
 
-    // Rewrite to tenant page
-    const url = request.nextUrl.clone();
-    url.pathname = `/tenant/${subdomain}`;
-    return NextResponse.rewrite(url);
+  if (pathname.startsWith('/tenant-domain/')) {
+    // Only reachable through the rewrite below.
+    response = notFound();
+  } else if (host.kind === 'platform') {
+    response = NextResponse.next();
+  } else if (pathname === '/') {
+    const target =
+      host.kind === 'tenant'
+        ? `/tenant/${encodeURIComponent(host.subdomain)}`
+        : `/tenant-domain/${encodeURIComponent(host.domain)}`;
+    response = NextResponse.rewrite(new URL(target, request.url));
+  } else if (pathname.startsWith('/superadmin') || pathname.startsWith('/tenant/')) {
+    response = notFound();
+  } else {
+    response = NextResponse.next();
   }
 
-  // 3. Custom domain (Cloudflare for SaaS)
-  // Any domain that doesn't match the app domain pattern is treated as a custom domain
-  if (hostname !== baseDomain && !hostname.includes('workers.dev') && !hostname.includes('pages.dev')) {
-    const url = request.nextUrl.clone();
-    url.pathname = `/tenant-domain/${hostname}`;
-    return NextResponse.rewrite(url);
-  }
-
-  return NextResponse.next();
+  for (const [key, value] of Object.entries(securityHeaders())) response.headers.set(key, value);
+  return response;
 }

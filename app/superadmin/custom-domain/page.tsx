@@ -1,235 +1,128 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { Globe, CheckCircle, AlertCircle, Copy, ExternalLink } from 'lucide-react';
-
-interface PharmacyItem {
-  id: number;
-  name: string;
-  subdomain: string;
-  custom_domain: string | null;
-  plan: string;
-  status: string;
-}
+import { useState } from 'react';
+import { ExternalLink, Trash2 } from 'lucide-react';
+import { Alert, Field, Pager, Spinner } from '@/components/ui/basics';
+import { ClientError, api, errorMessage } from '@/lib/client/api';
+import { useDebounced, useResource } from '@/lib/client/hooks';
+import type { AdminPharmacyRow, Pagination } from '@/types';
 
 export default function CustomDomainPage() {
-  const [pharmacies, setPharmacies] = useState<PharmacyItem[]>([]);
-  const [selectedPharmacy, setSelectedPharmacy] = useState<number | null>(null);
+  const [search, setSearch] = useState('');
+  const query = useDebounced(search.trim());
+  const found = useResource<{ pharmacies: AdminPharmacyRow[] }>(`/api/superadmin/pharmacies?${new URLSearchParams({ search: query })}`);
+  const [page, setPage] = useState(1);
+  const domains = useResource<{ pharmacies: AdminPharmacyRow[]; pagination: Pagination }>(
+    `/api/superadmin/pharmacies?custom=1&page=${page}`,
+  );
+  const [pharmacyId, setPharmacyId] = useState('');
   const [domain, setDomain] = useState('');
-  const [setting, setSetting] = useState(false);
-  const [result, setResult] = useState<any>(null);
+  const [result, setResult] = useState<{ custom_domain: string; cname_target: string } | null>(null);
   const [error, setError] = useState('');
+  const [fields, setFields] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    fetchPharmacies();
-  }, []);
-
-  const fetchPharmacies = async () => {
-    const token = localStorage.getItem('superadmin_token');
-    try {
-      const res = await fetch('/api/superadmin/pharmacies?limit=100', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setPharmacies(data.pharmacies);
-      }
-    } catch (err) {
-      console.error('Failed to fetch:', err);
-    }
-  };
-
-  const handleSetupDomain = async () => {
-    if (!selectedPharmacy || !domain) {
-      setError('Please select a pharmacy and enter a domain');
-      return;
-    }
-
-    setSetting(true);
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
     setError('');
+    setFields({});
     setResult(null);
-    const token = localStorage.getItem('superadmin_token');
-
     try {
-      const res = await fetch('/api/superadmin/custom-domain', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ pharmacy_id: selectedPharmacy, custom_domain: domain }),
-      });
-
-      const data = await res.json();
-      if (res.ok) {
-        setResult(data);
-        fetchPharmacies();
-      } else {
-        setError(data.error || 'Failed to setup domain');
-      }
-    } catch (err) {
-      setError('Network error');
+      setResult(await api('/api/superadmin/custom-domain', { method: 'POST', body: { pharmacy_id: Number(pharmacyId), custom_domain: domain } }));
+      domains.reload();
+    } catch (e) {
+      if (e instanceof ClientError) setFields(e.fields);
+      setError(errorMessage(e));
     }
-    setSetting(false);
+    setBusy(false);
   };
 
-  const copyToClipboard = (text: string) => {
-    navigator.clipboard.writeText(text);
+  const remove = async (p: AdminPharmacyRow) => {
+    if (!window.confirm(`Remove ${p.custom_domain} from ${p.name}? Also delete the custom hostname in Cloudflare.`)) return;
+    setError('');
+    try {
+      await api('/api/superadmin/custom-domain', { method: 'DELETE', body: { pharmacy_id: p.id } });
+      setPage(1);
+      domains.reload();
+    } catch (e) {
+      setError(errorMessage(e));
+    }
   };
 
   return (
-    <div className="max-w-4xl mx-auto">
-      <h1 className="text-2xl font-bold text-gray-900 mb-2">Custom Domain Setup</h1>
-      <p className="text-gray-600 mb-8">
-        Configure dedicated custom domains for hospital/chain pharmacy clients using Cloudflare for SaaS.
+    <div className="space-y-5">
+      <h1 className="text-2xl font-bold">Custom domains</h1>
+      <p className="text-sm text-gray-600">
+        For clients who want their own address such as rx.cityhospital.com (Cloudflare for SaaS, see the README).
+        Customers point a subdomain at us with a CNAME; bare domains like cityhospital.com are not supported.
       </p>
 
-      <div className="card mb-6">
-        <h2 className="text-lg font-semibold mb-4 flex items-center gap-2">
-          <Globe className="h-5 w-5 text-primary-600" />
-          Setup Custom Domain
-        </h2>
-
-        <div className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Select Pharmacy</label>
-            <select
-              value={selectedPharmacy || ''}
-              onChange={(e) => setSelectedPharmacy(parseInt(e.target.value) || null)}
-              className="input-field"
-            >
-              <option value="">-- Select Pharmacy --</option>
-              {pharmacies.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} ({p.custom_domain || `*.${p.subdomain}`})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Custom Domain</label>
-            <input
-              type="text"
-              value={domain}
-              onChange={(e) => setDomain(e.target.value)}
-              placeholder="rx.cityhospital.com"
-              className="input-field"
-            />
-            <p className="text-xs text-gray-500 mt-1">
-              Enter the full domain that the client wants to use.
-            </p>
-          </div>
-
-          {error && (
-            <div className="bg-red-50 text-red-700 text-sm p-3 rounded-lg flex items-center gap-2">
-              <AlertCircle className="h-4 w-4" />
-              {error}
-            </div>
-          )}
-
-          <button onClick={handleSetupDomain} disabled={setting} className="btn-primary">
-            {setting ? 'Setting up...' : 'Setup Custom Domain'}
-          </button>
+      <form onSubmit={submit} className="card space-y-4">
+        <div className="grid gap-4 md:grid-cols-3">
+          <Field label="Find pharmacy">
+            {(id) => <input id={id} type="search" className="input-field" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Name or subdomain" />}
+          </Field>
+          <Field label="Pharmacy" error={fields.pharmacy_id} required>
+            {(id) => (
+              <select id={id} className="input-field" value={pharmacyId} onChange={(e) => setPharmacyId(e.target.value)} required>
+                <option value="">Select…</option>
+                {found.data?.pharmacies.map((p) => (
+                  <option key={p.id} value={p.id}>{p.name} ({p.custom_domain ?? p.subdomain})</option>
+                ))}
+              </select>
+            )}
+          </Field>
+          <Field label="Custom domain" error={fields.custom_domain} required>
+            {(id) => <input id={id} className="input-field" value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="rx.cityhospital.com" required />}
+          </Field>
         </div>
-      </div>
+        {error && <Alert>{error}</Alert>}
+        <button type="submit" className="btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Attach domain'}</button>
+      </form>
 
-      {/* DNS Instructions */}
       {result && (
-        <div className="card border-2 border-green-200 bg-green-50">
-          <h3 className="text-lg font-semibold text-green-800 flex items-center gap-2 mb-4">
-            <CheckCircle className="h-5 w-5" />
-            Domain Configured Successfully!
-          </h3>
-
-          <div className="space-y-4">
-            <div>
-              <h4 className="text-sm font-semibold text-gray-700 mb-2">Client DNS Instructions:</h4>
-              <div className="bg-white rounded-lg p-4 border">
-                <p className="text-sm text-gray-700 mb-2">
-                  Client ko ye CNAME record apne DNS provider par add karna hoga:
-                </p>
-                <table className="w-full text-sm">
-                  <tbody>
-                    <tr className="border-b">
-                      <td className="py-2 font-medium text-gray-500 w-32">Type</td>
-                      <td className="py-2 font-mono">{result.dns_instructions?.type}</td>
-                    </tr>
-                    <tr className="border-b">
-                      <td className="py-2 font-medium text-gray-500">Name/Host</td>
-                      <td className="py-2 font-mono flex items-center gap-2">
-                        {result.dns_instructions?.name}
-                        <button onClick={() => copyToClipboard(result.dns_instructions?.name || '')} className="text-gray-400 hover:text-gray-600">
-                          <Copy className="h-3 w-3" />
-                        </button>
-                      </td>
-                    </tr>
-                    <tr>
-                      <td className="py-2 font-medium text-gray-500">Value/Target</td>
-                      <td className="py-2 font-mono flex items-center gap-2">
-                        {result.dns_instructions?.value}
-                        <button onClick={() => copyToClipboard(result.dns_instructions?.value || '')} className="text-gray-400 hover:text-gray-600">
-                          <Copy className="h-3 w-3" />
-                        </button>
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            <div>
-              <h4 className="text-sm font-semibold text-gray-700 mb-2">Cloudflare for SaaS:</h4>
-              <div className="bg-white rounded-lg p-4 border text-sm">
-                <p className="text-gray-600 mb-2">
-                  Cloudflare Dashboard → Zero Trust → WARP Client → Custom Hostnames mein ye domain add karein:
-                </p>
-                <p className="font-mono text-primary-700 flex items-center gap-2">
-                  {result.cloudflare_for_saas?.custom_hostname}
-                  <button onClick={() => copyToClipboard(result.cloudflare_for_saas?.custom_hostname || '')} className="text-gray-400 hover:text-gray-600">
-                    <Copy className="h-3 w-3" />
-                  </button>
-                </p>
-                <p className="text-gray-500 mt-2">
-                  SSL certificate auto-provision hoga Cloudflare se (free).
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
+        <section className="card space-y-3 text-sm">
+          <Alert kind="success">{result.custom_domain} is saved. Finish these two steps:</Alert>
+          <ol className="list-inside list-decimal space-y-2">
+            <li>
+              The client adds this DNS record:{' '}
+              <code className="rounded bg-gray-100 px-1.5 py-0.5">{result.custom_domain} CNAME {result.cname_target}</code>
+            </li>
+            <li>
+              In the Cloudflare dashboard open your domain → SSL/TLS → Custom Hostnames → Add Custom Hostname, and enter{' '}
+              <code className="rounded bg-gray-100 px-1.5 py-0.5">{result.custom_domain}</code>. The certificate is issued once
+              the CNAME is live.
+            </li>
+          </ol>
+        </section>
       )}
 
-      {/* Existing Custom Domains */}
-      <div className="card mt-6">
-        <h2 className="text-lg font-semibold mb-4">Existing Custom Domains</h2>
-        <div className="space-y-2">
-          {pharmacies.filter((p) => p.custom_domain).length === 0 ? (
-            <p className="text-gray-500 text-sm py-4 text-center">No custom domains configured yet.</p>
-          ) : (
-            pharmacies.filter((p) => p.custom_domain).map((p) => (
-              <div key={p.id} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
+      <section className="card">
+        <h2 className="mb-3 font-semibold">Attached domains</h2>
+        {!domains.data ? (
+          <Spinner />
+        ) : domains.data.pharmacies.length === 0 ? (
+          <p className="text-sm text-gray-500">No custom domains yet.</p>
+        ) : (
+          <ul className="divide-y">
+            {domains.data.pharmacies.map((p) => (
+              <li key={p.id} className="flex items-center justify-between gap-3 py-2 text-sm">
                 <div>
-                  <p className="font-medium text-gray-900">{p.name}</p>
-                  <p className="text-sm text-purple-600">{p.custom_domain}</p>
-                </div>
-                <div className="flex items-center gap-3">
-                  <span className={`badge ${p.status === 'active' ? 'badge-green' : 'badge-red'}`}>
-                    {p.status}
-                  </span>
-                  <a
-                    href={`https://${p.custom_domain}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-primary-600 hover:text-primary-800"
-                  >
-                    <ExternalLink className="h-4 w-4" />
+                  <p className="font-medium">{p.name}</p>
+                  <a href={`https://${p.custom_domain}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-primary-700">
+                    {p.custom_domain} <ExternalLink className="h-3 w-3" aria-hidden />
                   </a>
                 </div>
-              </div>
-            ))
-          )}
-        </div>
-      </div>
+                <button type="button" onClick={() => remove(p)} className="p-1.5 text-gray-500 hover:text-red-600" aria-label={`Remove ${p.custom_domain}`}>
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <Pager pagination={domains.data?.pagination} onPage={setPage} lang="en" />
+      </section>
     </div>
   );
 }

@@ -1,20 +1,12 @@
-import TenantClientPage from './TenantClientPage';
+import type { Metadata } from 'next';
+import PharmacyPublicPage from '@/components/pharmacy/PharmacyPublicPage';
 
-export const runtime = 'edge';
+export const metadata: Metadata = {
+  title: { absolute: 'Pharmacy information' },
+  description: 'Drug licence, registered pharmacist and medicine stock details published by this pharmacy.',
+};
 
-interface TenantPageProps {
-  params: Promise<{ subdomain: string }>;
-}
-
-export async function generateMetadata({ params }: TenantPageProps) {
+export default async function TenantPage({ params }: { params: Promise<{ subdomain: string }> }) {
   const { subdomain } = await params;
-  return {
-    title: `${subdomain} - UP FSDA Compliance`,
-    description: 'Pharmacy compliance verification page',
-  };
-}
-
-export default async function TenantPage({ params }: TenantPageProps) {
-  const { subdomain } = await params;
-  return <TenantClientPage subdomain={subdomain} />;
+  return <PharmacyPublicPage lookup={{ subdomain }} />;
 }

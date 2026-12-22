@@ -1,247 +1,129 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import {
-  Package,
-  AlertTriangle,
-  Clock,
-  CheckCircle,
-  TrendingUp,
-  RefreshCw,
-} from 'lucide-react';
-import { Pharmacy, Language } from '@/types';
+import { useState } from 'react';
+import Link from 'next/link';
+import { AlertTriangle, CheckCircle2, Circle, ExternalLink, Package, PackageCheck, PackageX, RefreshCw } from 'lucide-react';
+import { useOwner } from '@/components/admin/OwnerContext';
+import { Alert } from '@/components/ui/basics';
+import { api, errorMessage } from '@/lib/client/api';
+import { complianceChecks } from '@/lib/compliance';
+import { daysSince, daysUntil, formatDate, isStockOverdue } from '@/lib/dates';
 import { t } from '@/lib/i18n';
-import { formatDate, daysSince } from '@/lib/utils';
 
 export default function AdminDashboard() {
-  const [pharmacy, setPharmacy] = useState<Pharmacy | null>(null);
-  const [stats, setStats] = useState({ total: 0, inStock: 0, outOfStock: 0 });
-  const [lang, setLang] = useState<Language>('en');
-  const [confirming, setConfirming] = useState(false);
-  const [confirmed, setConfirmed] = useState(false);
+  const { pharmacy, stats, publicUrl, lang, reload } = useOwner();
+  const L = (en: string, hi: string) => (lang === 'hi' ? hi : en);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
 
-  useEffect(() => {
-    const data = localStorage.getItem('pharma_data');
-    if (data) setPharmacy(JSON.parse(data));
+  const overdue = isStockOverdue(pharmacy.last_stock_updated_at);
+  const days = daysSince(pharmacy.last_stock_updated_at);
+  const licenceDays = daysUntil(pharmacy.license_expiry_date);
+  const checks = complianceChecks(pharmacy);
+  const pageUrl = publicUrl ?? `/tenant/${pharmacy.subdomain}`;
 
-    fetchStats();
-  }, []);
-
-  const fetchStats = async () => {
-    const token = localStorage.getItem('pharma_token');
-    const pharmacyData = localStorage.getItem('pharma_data');
-    if (!pharmacyData) return;
-
-    const pharmacy = JSON.parse(pharmacyData);
+  const confirmStock = async () => {
+    setBusy(true);
+    setMessage(null);
     try {
-      const res = await fetch(`/api/stock?pharmacy_id=${pharmacy.id}&limit=1`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setStats({
-          total: data.pagination.total,
-          inStock: 0,
-          outOfStock: 0,
-        });
-      }
-    } catch (err) {
-      console.error('Failed to fetch stats:', err);
+      await api('/api/stock/confirm', { method: 'POST' });
+      setMessage({ kind: 'success', text: L('Stock confirmed. Your page shows today’s date.', 'स्टॉक की पुष्टि हो गई।') });
+      reload();
+    } catch (e) {
+      setMessage({ kind: 'error', text: errorMessage(e) });
     }
+    setBusy(false);
   };
-
-  const handleConfirmStock = async () => {
-    const token = localStorage.getItem('pharma_token');
-    if (!token || !pharmacy) return;
-
-    setConfirming(true);
-    try {
-      const res = await fetch('/api/stock/confirm', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-      });
-
-      if (res.ok) {
-        setConfirmed(true);
-        // Update local data
-        const updatedPharmacy = {
-          ...pharmacy,
-          last_stock_updated_at: new Date().toISOString(),
-        };
-        setPharmacy(updatedPharmacy);
-        localStorage.setItem('pharma_data', JSON.stringify(updatedPharmacy));
-        setTimeout(() => setConfirmed(false), 3000);
-      }
-    } catch (err) {
-      console.error('Failed to confirm stock:', err);
-    }
-    setConfirming(false);
-  };
-
-  const daysSinceUpdate = daysSince(pharmacy?.last_stock_updated_at || null);
-  const showWarning = daysSinceUpdate >= 7;
 
   return (
-    <div className="max-w-6xl mx-auto">
-      {/* Warning Banner */}
-      {showWarning && (
-        <div className="bg-red-50 border border-red-200 rounded-xl p-4 mb-6">
-          <div className="flex items-start gap-3">
-            <AlertTriangle className="h-6 w-6 text-red-600 flex-shrink-0 mt-0.5" />
-            <div className="flex-1">
-              <h3 className="font-semibold text-red-800 mb-1">
-                {t('admin.stock_warning', lang)}
-              </h3>
-              <p className="text-sm text-red-700 mb-3">
-                Last updated {daysSinceUpdate} days ago ({formatDate(pharmacy?.last_stock_updated_at, lang)})
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold">{t('admin.dashboard', lang)}</h1>
+        <a href={pageUrl} target="_blank" rel="noopener noreferrer" className="btn-secondary text-sm">
+          <ExternalLink className="h-4 w-4" aria-hidden /> {L('View public page', 'सार्वजनिक पेज देखें')}
+        </a>
+      </div>
+
+      {licenceDays !== null && licenceDays <= 60 && (
+        <Alert kind={licenceDays < 0 ? 'error' : 'warning'}>
+          {licenceDays < 0
+            ? L('Your drug licence expiry date has passed. Update it after renewal.', 'आपके लाइसेंस की समाप्ति तिथि निकल चुकी है।')
+            : L(`Your drug licence expires in ${licenceDays} days.`, `आपका लाइसेंस ${licenceDays} दिन में समाप्त होगा।`)}
+        </Alert>
+      )}
+
+      <section className={`card ${overdue ? 'border-red-200 bg-red-50' : ''}`}>
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex gap-3">
+            {overdue ? (
+              <AlertTriangle className="h-6 w-6 shrink-0 text-red-600" aria-hidden />
+            ) : (
+              <CheckCircle2 className="h-6 w-6 shrink-0 text-emerald-600" aria-hidden />
+            )}
+            <div>
+              <p className="font-semibold">
+                {overdue ? L('Weekly stock update is due', 'साप्ताहिक स्टॉक अपडेट बाकी है') : L('Stock is up to date', 'स्टॉक अपडेट है')}
               </p>
-              <button
-                onClick={handleConfirmStock}
-                disabled={confirming}
-                className="btn-secondary text-sm bg-white border-red-300 text-red-700 hover:bg-red-50"
-              >
-                <RefreshCw className={`h-4 w-4 ${confirming ? 'animate-spin' : ''}`} />
-                {t('admin.confirm_no_change', lang)}
-              </button>
-              {confirmed && (
-                <span className="ml-3 text-sm text-green-700 flex items-center gap-1">
-                  <CheckCircle className="h-4 w-4" /> Confirmed!
-                </span>
-              )}
+              <p className="text-sm text-gray-600">
+                {days === null
+                  ? L('No stock update yet.', 'अभी तक कोई स्टॉक अपडेट नहीं।')
+                  : L(`Updated ${days === 0 ? 'today' : `${days} day(s) ago`} · ${formatDate(pharmacy.last_stock_updated_at, lang)}`,
+                      `${days === 0 ? 'आज' : `${days} दिन पहले`} अपडेट · ${formatDate(pharmacy.last_stock_updated_at, lang)}`)}
+              </p>
             </div>
           </div>
+          <button type="button" onClick={confirmStock} disabled={busy || stats.total === 0} className={overdue ? 'btn-danger' : 'btn-secondary'}>
+            <RefreshCw className={`h-4 w-4 ${busy ? 'animate-spin' : ''}`} aria-hidden />
+            {t('admin.confirm_no_change', lang)}
+          </button>
         </div>
-      )}
+        {message && <div className="mt-3"><Alert kind={message.kind}>{message.text}</Alert></div>}
+      </section>
 
-      {/* Welcome */}
-      <div className="mb-8">
-        <h1 className="text-2xl font-bold text-gray-900">
-          {t('admin.dashboard', lang)}
-        </h1>
-        <p className="text-gray-600 mt-1">
-          {pharmacy?.name || 'Loading...'}
+      <div className="grid gap-4 sm:grid-cols-3">
+        {[
+          { label: L('Medicines', 'दवाइयाँ'), value: stats.total, icon: Package, color: 'text-primary-600' },
+          { label: t('public.in_stock', lang), value: stats.inStock, icon: PackageCheck, color: 'text-emerald-600' },
+          { label: t('public.out_of_stock', lang), value: stats.outOfStock, icon: PackageX, color: 'text-red-600' },
+        ].map(({ label, value, icon: Icon, color }) => (
+          <Link key={label} href="/admin/stock" className="card flex items-center gap-4 hover:border-primary-200">
+            <Icon className={`h-8 w-8 ${color}`} aria-hidden />
+            <div>
+              <p className="text-2xl font-bold">{value.toLocaleString('en-IN')}</p>
+              <p className="text-sm text-gray-500">{label}</p>
+            </div>
+          </Link>
+        ))}
+      </div>
+
+      <section className="card">
+        <h2 className="mb-1 font-semibold">{L('Public page checklist', 'सार्वजनिक पेज की जाँच सूची')}</h2>
+        <p className="mb-3 text-sm text-gray-500">
+          {L(
+            'Details the circular asks you to publish. You are responsible for keeping them accurate.',
+            'परिपत्र के अनुसार प्रकाशित किए जाने वाले विवरण। इन्हें सही रखना आपकी ज़िम्मेदारी है।',
+          )}
         </p>
-      </div>
-
-      {/* Stats Grid */}
-      <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-        <StatCard
-          icon={<Package className="h-6 w-6 text-blue-600" />}
-          title={lang === 'hi' ? 'कुल दवाइयाँ' : 'Total Medicines'}
-          value={stats.total.toString()}
-          bgColor="bg-blue-50"
-        />
-        <StatCard
-          icon={<TrendingUp className="h-6 w-6 text-emerald-600" />}
-          title={lang === 'hi' ? 'स्टॉक अपडेट' : 'Stock Status'}
-          value={formatDate(pharmacy?.last_stock_updated_at, lang)}
-          bgColor="bg-emerald-50"
-          small
-        />
-        <StatCard
-          icon={<Clock className="h-6 w-6 text-purple-600" />}
-          title={lang === 'hi' ? 'दिन से अपडेट नहीं' : 'Days Since Update'}
-          value={daysSinceUpdate.toString()}
-          bgColor={showWarning ? 'bg-red-50' : 'bg-purple-50'}
-          highlight={showWarning}
-        />
-        <StatCard
-          icon={<CheckCircle className="h-6 w-6 text-green-600" />}
-          title={lang === 'hi' ? 'स्टेटस' : 'Status'}
-          value={pharmacy?.status === 'active' ? (lang === 'hi' ? 'सक्रिय' : 'Active') : (lang === 'hi' ? 'रोका गया' : 'Paused')}
-          bgColor={pharmacy?.status === 'active' ? 'bg-green-50' : 'bg-yellow-50'}
-        />
-      </div>
-
-      {/* Quick Actions */}
-      <div className="card">
-        <h2 className="text-lg font-semibold text-gray-900 mb-4">
-          {lang === 'hi' ? 'त्वरित कार्य' : 'Quick Actions'}
-        </h2>
-        <div className="grid sm:grid-cols-3 gap-4">
-          <QuickAction
-            href="/admin/stock"
-            title={lang === 'hi' ? 'स्टॉक मैनेजमेंट' : 'Stock Management'}
-            description={lang === 'hi' ? 'दवाइयों का स्टॉक देखें और अपडेट करें' : 'View and update medicine stock'}
-          />
-          <QuickAction
-            href="/admin/excel-import"
-            title={lang === 'hi' ? 'एक्सेल इम्पोर्ट' : 'Excel Import'}
-            description={lang === 'hi' ? 'Marg/Vyapar से 1-click import' : '1-click import from Marg/Vyapar'}
-          />
-          <QuickAction
-            href="/admin/qr-poster"
-            title={lang === 'hi' ? 'QR पोस्टर बनाएं' : 'Generate QR Poster'}
-            description={lang === 'hi' ? 'काउंटर पर लगाने के लिए PDF' : 'Printable PDF for counter display'}
-          />
-        </div>
-      </div>
-
-      {/* Pharmacy Info */}
-      {pharmacy && (
-        <div className="card mt-6">
-          <h2 className="text-lg font-semibold text-gray-900 mb-4">
-            {lang === 'hi' ? 'फार्मेसी जानकारी' : 'Pharmacy Information'}
-          </h2>
-          <div className="grid sm:grid-cols-2 gap-4 text-sm">
-            <InfoRow label={lang === 'hi' ? 'ड्रग लाइसेंस' : 'Drug License'} value={pharmacy.drug_license_no} />
-            <InfoRow label={lang === 'hi' ? 'लाइसेंस धारक' : 'License Holder'} value={pharmacy.license_holder_name} />
-            <InfoRow label={lang === 'hi' ? 'फार्मासिस्ट' : 'Pharmacist'} value={pharmacy.pharmacist_name} />
-            <InfoRow label={lang === 'hi' ? 'रजिस्ट्रेशन नं.' : 'Reg. Number'} value={pharmacy.pharmacist_reg_no} />
-            <InfoRow label={lang === 'hi' ? 'सबडोमेन' : 'Subdomain'} value={`${pharmacy.subdomain}.${process.env.NEXT_PUBLIC_APP_DOMAIN || 'yourdomain.com'}`} />
-            <InfoRow label={lang === 'hi' ? 'प्रकार' : 'Type'} value={pharmacy.is_hospital ? (lang === 'hi' ? 'अस्पताल' : 'Hospital') : (lang === 'hi' ? 'रिटेल' : 'Retail')} />
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function StatCard({
-  icon,
-  title,
-  value,
-  bgColor,
-  highlight = false,
-  small = false,
-}: {
-  icon: React.ReactNode;
-  title: string;
-  value: string;
-  bgColor: string;
-  highlight?: boolean;
-  small?: boolean;
-}) {
-  return (
-    <div className={`rounded-xl border p-4 ${bgColor} ${highlight ? 'ring-2 ring-red-300' : ''}`}>
-      <div className="flex items-center gap-2 mb-2">
-        {icon}
-        <span className="text-sm text-gray-600">{title}</span>
-      </div>
-      <p className={`font-bold ${small ? 'text-sm' : 'text-2xl'} ${highlight ? 'text-red-700' : 'text-gray-900'}`}>
-        {value}
-      </p>
-    </div>
-  );
-}
-
-function QuickAction({ href, title, description }: { href: string; title: string; description: string }) {
-  return (
-    <a href={href} className="block p-4 rounded-lg border hover:border-primary-300 hover:bg-primary-50 transition-colors">
-      <h3 className="font-medium text-gray-900 mb-1">{title}</h3>
-      <p className="text-sm text-gray-500">{description}</p>
-    </a>
-  );
-}
-
-function InfoRow({ label, value }: { label: string; value: string }) {
-  return (
-    <div>
-      <span className="text-gray-500">{label}:</span>{' '}
-      <span className="font-medium text-gray-900">{value}</span>
+        <ul className="grid gap-2 sm:grid-cols-2">
+          {checks.map((check) => (
+            <li key={check.id} className="flex items-center gap-2 text-sm">
+              {check.ok ? (
+                <CheckCircle2 className="h-4 w-4 text-emerald-600" aria-label="Done" />
+              ) : (
+                <Circle className="h-4 w-4 text-red-500" aria-label="Missing" />
+              )}
+              {check.ok ? (
+                <span>{check[lang]}</span>
+              ) : (
+                <Link href={check.id === 'stock' ? '/admin/excel-import' : '/admin/profile'} className="text-red-700 underline">
+                  {check[lang]}
+                </Link>
+              )}
+            </li>
+          ))}
+        </ul>
+        <p className="mt-4 text-xs text-gray-500">{t('public.penalty_notice', lang)}</p>
+      </section>
     </div>
   );
 }

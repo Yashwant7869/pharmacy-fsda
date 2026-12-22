@@ -1,0 +1,10 @@
+# Copy to .dev.vars for local development. Never commit .dev.vars.
+NEXTJS_ENV=development
+
+# Optional: try subdomain routing locally, e.g. http://demo-medical.localtest.me:8787
+# APP_DOMAIN=localtest.me
+
+# Only for previews embedded in another site (not for production):
+# PLATFORM_HOSTS=e2b.app
+# SESSION_SAMESITE=None
+# FRAME_ANCESTORS=*
