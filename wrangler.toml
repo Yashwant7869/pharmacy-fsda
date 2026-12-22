@@ -9,7 +9,7 @@ pages_build_output_dir = ".vercel/output/static"
 [[d1_databases]]
 binding = "DB"
 database_name = "up-fsda-db"
-database_id = "YOUR_D1_DATABASE_ID"
+database_id = "adca9604-95dc-44bf-8d10-398230a89a24"
 
 # R2 Bucket for Image Storage
 [[r2_buckets]]
@@ -19,9 +19,9 @@ bucket_name = "up-fsda-images"
 # KV Namespace for Edge Cache
 [[kv_namespaces]]
 binding = "EDGE_CACHE"
-id = "YOUR_KV_NAMESPACE_ID"
+id = "7b30d82fd4434382af0c45231a17872d"
 
 # Environment Variables
 [vars]
 APP_DOMAIN = "yourdomain.com"
-JWT_SECRET = "change-this-to-a-secure-random-string-in-production"
+JWT_SECRET = "fd554fdg8fgf58r4g5dsgx5vg"

@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "next lint",
     "pages:build": "npx @cloudflare/next-on-pages@1",
-    "preview": "npm run pages:build && wrangler pages dev",
+    "preview": "next dev",
+    "preview:cloudflare": "npm run pages:build && wrangler pages dev",
     "deploy": "npm run pages:build && wrangler pages deploy",
     "db:migrate": "wrangler d1 execute up-fsda-db --file=schema.sql",
     "db:migrate:local": "wrangler d1 execute up-fsda-db --local --file=schema.sql"

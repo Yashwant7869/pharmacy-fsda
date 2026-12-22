@@ -27,6 +27,10 @@ export default function SuperAdminLayout({ children }: { children: React.ReactNo
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    if (pathname === '/superadmin/login') {
+      return;
+    }
+
     const token = localStorage.getItem('superadmin_token');
     const userData = localStorage.getItem('superadmin_user');
 
@@ -37,7 +41,7 @@ export default function SuperAdminLayout({ children }: { children: React.ReactNo
 
     if (userData) setUser(JSON.parse(userData));
     setLoading(false);
-  }, [router]);
+  }, [pathname, router]);
 
   const handleLogout = () => {
     localStorage.removeItem('superadmin_token');
@@ -45,16 +49,16 @@ export default function SuperAdminLayout({ children }: { children: React.ReactNo
     router.push('/superadmin/login');
   };
 
+  if (pathname === '/superadmin/login') {
+    return <>{children}</>;
+  }
+
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-900">
         <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-white" />
       </div>
     );
-  }
-
-  if (pathname === '/superadmin/login') {
-    return <>{children}</>;
   }
 
   return (

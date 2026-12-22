@@ -35,6 +35,10 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    if (pathname === '/admin/login') {
+      return;
+    }
+
     const token = localStorage.getItem('pharma_token');
     const userData = localStorage.getItem('pharma_user');
     const pharmacyData = localStorage.getItem('pharma_data');
@@ -63,7 +67,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         .catch(() => {})
         .finally(() => setLoading(false));
     }
-  }, [router]);
+  }, [pathname, router]);
 
   const handleLogout = () => {
     localStorage.removeItem('pharma_token');
@@ -72,16 +76,16 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     router.push('/admin/login');
   };
 
+  if (pathname === '/admin/login') {
+    return <>{children}</>;
+  }
+
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center">
         <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary-600" />
       </div>
     );
-  }
-
-  if (pathname === '/admin/login') {
-    return <>{children}</>;
   }
 
   return (

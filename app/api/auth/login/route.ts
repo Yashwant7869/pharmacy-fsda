@@ -6,7 +6,13 @@ import { CloudflareEnv } from '@/cloudflare-types';
 export const runtime = 'edge';
 
 export async function POST(request: NextRequest) {
-  const env = (request as any).__cloudflare__?.env as CloudflareEnv;
+  const env = (request as any).__cloudflare__?.env as CloudflareEnv | undefined;
+  if (!env || !env.DB || !env.EDGE_CACHE || !env.JWT_SECRET) {
+    return errorResponse(
+      'Cloudflare bindings are unavailable. Run with Wrangler Pages or deploy to Cloudflare.',
+      503
+    );
+  }
   
   try {
     // Rate limiting
@@ -81,7 +87,13 @@ export async function POST(request: NextRequest) {
 }
 
 export async function GET(request: NextRequest) {
-  const env = (request as any).__cloudflare__?.env as CloudflareEnv;
+  const env = (request as any).__cloudflare__?.env as CloudflareEnv | undefined;
+  if (!env || !env.DB || !env.JWT_SECRET) {
+    return errorResponse(
+      'Cloudflare bindings are unavailable. Run with Wrangler Pages or deploy to Cloudflare.',
+      503
+    );
+  }
   
   try {
     const token = extractToken(request);

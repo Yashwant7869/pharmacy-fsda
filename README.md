@@ -338,9 +338,14 @@ npm install
 # Run locally (without Cloudflare bindings)
 npm run dev
 
-# Run with Wrangler (with D1/R2/KV)
+# Run locally on Windows / preview the Next.js app
 npm run preview
+
+# Cloudflare Pages build/preview (use Linux or WSL on Windows)
+npm run preview:cloudflare
 ```
+
+The local Next.js preview does not provide Cloudflare D1/KV bindings, so database-backed login will not work there. Use the Cloudflare Pages preview with local bindings to test login.
 
 For local D1 development:
 ```bash
