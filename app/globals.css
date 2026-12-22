@@ -24,16 +24,16 @@ body {
 
 @layer components {
   .btn-primary {
-    @apply bg-primary-600 hover:bg-primary-700 text-white font-medium py-2 px-4 rounded-lg transition-colors duration-200 inline-flex items-center justify-center gap-2;
+    @apply bg-primary-600 hover:bg-primary-700 text-white font-medium py-2 px-4 rounded-lg transition-colors duration-200 inline-flex items-center justify-center gap-2 disabled:cursor-not-allowed disabled:opacity-60;
   }
   .btn-secondary {
-    @apply bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 font-medium py-2 px-4 rounded-lg transition-colors duration-200 inline-flex items-center justify-center gap-2;
+    @apply bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 font-medium py-2 px-4 rounded-lg transition-colors duration-200 inline-flex items-center justify-center gap-2 disabled:cursor-not-allowed disabled:opacity-60;
   }
   .btn-danger {
-    @apply bg-red-600 hover:bg-red-700 text-white font-medium py-2 px-4 rounded-lg transition-colors duration-200 inline-flex items-center justify-center gap-2;
+    @apply bg-red-600 hover:bg-red-700 text-white font-medium py-2 px-4 rounded-lg transition-colors duration-200 inline-flex items-center justify-center gap-2 disabled:cursor-not-allowed disabled:opacity-60;
   }
   .btn-success {
-    @apply bg-emerald-600 hover:bg-emerald-700 text-white font-medium py-2 px-4 rounded-lg transition-colors duration-200 inline-flex items-center justify-center gap-2;
+    @apply bg-emerald-600 hover:bg-emerald-700 text-white font-medium py-2 px-4 rounded-lg transition-colors duration-200 inline-flex items-center justify-center gap-2 disabled:cursor-not-allowed disabled:opacity-60;
   }
   .input-field {
     @apply w-full border border-gray-300 rounded-lg px-4 py-2.5 text-gray-900 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all duration-200;
@@ -55,22 +55,25 @@ body {
   }
 }
 
-/* Print styles for compliance PDF */
+/* Printing: the QR poster and the compliance summary. */
+.print-only {
+  display: none;
+}
+
 @media print {
   .no-print {
     display: none !important;
   }
+  .print-only {
+    display: block !important;
+  }
   body {
     background: white;
   }
-}
-
-/* QR Poster specific styles */
-.qr-poster {
-  width: 210mm;
-  min-height: 297mm;
-  padding: 20mm;
-  background: white;
+  /* The dashboard sidebar offset must not shift printed pages. */
+  [class*="lg:pl-64"] {
+    padding-left: 0 !important;
+  }
 }
 
 /* Scrollbar styling */

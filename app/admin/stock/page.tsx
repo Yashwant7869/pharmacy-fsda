@@ -1,420 +1,251 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import { Search, Plus, Trash2, ToggleLeft, ToggleRight, X } from 'lucide-react';
-import { MedicineStock, Pharmacy, Language } from '@/types';
+import { useState } from 'react';
+import { Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { useOwner } from '@/components/admin/OwnerContext';
+import { Alert, Field, Modal, Pager, Spinner } from '@/components/ui/basics';
+import { ClientError, api, errorMessage } from '@/lib/client/api';
+import { useDebounced, useResource } from '@/lib/client/hooks';
 import { t } from '@/lib/i18n';
+import type { MedicineStock, Pagination } from '@/types';
+
+type StockForm = Record<
+  'brand_name' | 'generic_name' | 'generic_salt' | 'manufacturer' | 'stock_status' | 'quantity' | 'mrp' | 'ptr' | 'ptc',
+  string
+>;
+
+const toForm = (med?: MedicineStock): StockForm => ({
+  brand_name: med?.brand_name ?? '',
+  generic_name: med?.generic_name ?? '',
+  generic_salt: med?.generic_salt ?? '',
+  manufacturer: med?.manufacturer ?? '',
+  stock_status: med?.stock_status ?? 'In Stock',
+  quantity: med?.quantity?.toString() ?? '',
+  mrp: med?.mrp?.toString() ?? '',
+  ptr: med?.ptr?.toString() ?? '',
+  ptc: med?.ptc?.toString() ?? '',
+});
 
 export default function AdminStockPage() {
-  const [pharmacy, setPharmacy] = useState<Pharmacy | null>(null);
-  const [stock, setStock] = useState<MedicineStock[]>([]);
+  const { pharmacy, lang, reload: reloadOwner } = useOwner();
+  const L = (en: string, hi: string) => (lang === 'hi' ? hi : en);
+  const hospital = pharmacy.is_hospital === 1;
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
-  const [total, setTotal] = useState(0);
-  const [lang, setLang] = useState<Language>('en');
-  const [showAddModal, setShowAddModal] = useState(false);
+  const query = useDebounced(search.trim());
+  const params = new URLSearchParams({ page: String(page), search: query });
+  const { data, error, loading, reload } = useResource<{ stock: MedicineStock[]; pagination: Pagination }>(`/api/stock?${params}`);
+  const [editing, setEditing] = useState<MedicineStock | 'new' | null>(null);
+  const [failure, setFailure] = useState('');
 
-  useEffect(() => {
-    const data = localStorage.getItem('pharma_data');
-    if (data) setPharmacy(JSON.parse(data));
-  }, []);
+  const changed = () => {
+    reload();
+    reloadOwner();
+  };
 
-  const fetchStock = useCallback(async () => {
-    if (!pharmacy) return;
-    const token = localStorage.getItem('pharma_token');
-    const params = new URLSearchParams({
-      pharmacy_id: pharmacy.id.toString(),
-      page: page.toString(),
-      limit: '50',
-    });
-    if (search) params.set('search', search);
-
+  const run = async (action: () => Promise<unknown>) => {
+    setFailure('');
     try {
-      const res = await fetch(`/api/stock?${params}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setStock(data.stock);
-        setTotalPages(data.pagination.totalPages);
-        setTotal(data.pagination.total);
-      }
-    } catch (err) {
-      console.error('Failed to fetch stock:', err);
-    }
-  }, [pharmacy, page, search]);
-
-  useEffect(() => {
-    fetchStock();
-  }, [fetchStock]);
-
-  const handleToggleStatus = async (med: MedicineStock) => {
-    const token = localStorage.getItem('pharma_token');
-    const newStatus = med.stock_status === 'In Stock' ? 'Out of Stock' : 'In Stock';
-
-    try {
-      const res = await fetch('/api/stock', {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ medicine_id: med.id, stock_status: newStatus }),
-      });
-
-      if (res.ok) {
-        setStock((prev) =>
-          prev.map((s) =>
-            s.id === med.id ? { ...s, stock_status: newStatus as any } : s
-          )
-        );
-      }
-    } catch (err) {
-      console.error('Toggle failed:', err);
+      await action();
+      changed();
+    } catch (e) {
+      setFailure(errorMessage(e));
     }
   };
 
-  const handleDelete = async (id: number) => {
-    if (!confirm('Are you sure you want to delete this medicine?')) return;
-    const token = localStorage.getItem('pharma_token');
+  const toggle = (med: MedicineStock) =>
+    run(() =>
+      api(`/api/stock/${med.id}`, {
+        method: 'PUT',
+        body: { stock_status: med.stock_status === 'In Stock' ? 'Out of Stock' : 'In Stock' },
+      }),
+    );
 
-    try {
-      const res = await fetch('/api/stock', {
-        method: 'DELETE',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ medicine_id: id }),
-      });
-
-      if (res.ok) {
-        setStock((prev) => prev.filter((s) => s.id !== id));
-      }
-    } catch (err) {
-      console.error('Delete failed:', err);
-    }
+  const remove = (med: MedicineStock) => {
+    if (!window.confirm(L(`Delete ${med.brand_name}?`, `${med.brand_name} हटाएँ?`))) return;
+    run(() => api(`/api/stock/${med.id}`, { method: 'DELETE' }));
   };
 
   return (
-    <div className="max-w-6xl mx-auto">
-      <div className="flex items-center justify-between mb-6">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">{t('admin.stock_management', lang)}</h1>
-          <p className="text-gray-600 text-sm mt-1">{total} medicines</p>
-        </div>
-        <div className="flex items-center gap-3">
-          <button onClick={() => setLang(lang === 'en' ? 'hi' : 'en')} className="btn-secondary text-sm">
-            {t('lang.switch', lang)}
-          </button>
-          <button onClick={() => setShowAddModal(true)} className="btn-primary text-sm">
-            <Plus className="h-4 w-4" />
-            {lang === 'hi' ? 'नई दवा' : 'Add Medicine'}
-          </button>
-        </div>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold">{t('admin.stock_management', lang)}</h1>
+        <button type="button" className="btn-primary text-sm" onClick={() => setEditing('new')}>
+          <Plus className="h-4 w-4" aria-hidden /> {L('Add medicine', 'दवा जोड़ें')}
+        </button>
       </div>
 
-      {/* Search */}
-      <div className="relative mb-6">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-gray-400" />
+      <div className="relative">
+        <Search className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-400" aria-hidden />
         <input
-          type="text"
-          placeholder={t('public.search_medicines', lang)}
-          value={search}
-          onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+          type="search"
           className="input-field pl-10"
+          placeholder={t('public.search_medicines', lang)}
+          aria-label={t('public.search_medicines', lang)}
+          value={search}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            setPage(1);
+          }}
         />
       </div>
 
-      {/* Stock Table */}
-      <div className="card overflow-hidden p-0">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="bg-gray-50 border-b">
-                <th className="text-left py-3 px-4 font-semibold text-gray-700">{t('public.brand_name', lang)}</th>
-                {pharmacy?.is_hospital === 1 && (
-                  <>
-                    <th className="text-left py-3 px-4 font-semibold text-gray-700">{t('public.generic_name', lang)}</th>
-                    <th className="text-left py-3 px-4 font-semibold text-gray-700">{t('public.generic_salt', lang)}</th>
-                  </>
-                )}
-                <th className="text-left py-3 px-4 font-semibold text-gray-700">{t('public.manufacturer', lang)}</th>
-                {pharmacy?.is_hospital === 1 && (
-                  <>
-                    <th className="text-right py-3 px-4 font-semibold text-gray-700">{t('public.mrp', lang)}</th>
-                    <th className="text-right py-3 px-4 font-semibold text-gray-700">{t('public.ptr', lang)}</th>
-                    <th className="text-right py-3 px-4 font-semibold text-gray-700">{t('public.ptc', lang)}</th>
-                  </>
-                )}
-                <th className="text-center py-3 px-4 font-semibold text-gray-700">{t('public.stock_status', lang)}</th>
-                <th className="text-center py-3 px-4 font-semibold text-gray-700">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {stock.length === 0 ? (
-                <tr>
-                  <td colSpan={pharmacy?.is_hospital === 1 ? 9 : 4} className="py-8 text-center text-gray-500">
-                    No medicines found. Click &quot;Add Medicine&quot; to start.
-                  </td>
-                </tr>
-              ) : (
-                stock.map((med) => (
-                  <tr key={med.id} className="border-b hover:bg-gray-50 transition-colors">
-                    <td className="py-3 px-4 font-medium text-gray-900">{med.brand_name}</td>
-                    {pharmacy?.is_hospital === 1 && (
-                      <>
-                        <td className="py-3 px-4 text-gray-600">{med.generic_name || '-'}</td>
-                        <td className="py-3 px-4 text-gray-600">{med.generic_salt || '-'}</td>
-                      </>
-                    )}
-                    <td className="py-3 px-4 text-gray-600">{med.manufacturer}</td>
-                    {pharmacy?.is_hospital === 1 && (
-                      <>
-                        <td className="py-3 px-4 text-right font-mono">
-                          {med.mrp ? `₹${med.mrp.toFixed(2)}` : '-'}
-                        </td>
-                        <td className="py-3 px-4 text-right font-mono">
-                          {med.ptr ? `₹${med.ptr.toFixed(2)}` : '-'}
-                        </td>
-                        <td className="py-3 px-4 text-right font-mono">
-                          {med.ptc ? `₹${med.ptc.toFixed(2)}` : '-'}
-                        </td>
-                      </>
-                    )}
-                    <td className="py-3 px-4 text-center">
-                      <button
-                        onClick={() => handleToggleStatus(med)}
-                        className="inline-flex items-center gap-1"
-                      >
-                        {med.stock_status === 'In Stock' ? (
-                          <ToggleRight className="h-5 w-5 text-green-600" />
-                        ) : (
-                          <ToggleLeft className="h-5 w-5 text-red-500" />
-                        )}
-                        <span className={med.stock_status === 'In Stock' ? 'text-green-700 text-xs' : 'text-red-700 text-xs'}>
-                          {med.stock_status}
-                        </span>
-                      </button>
-                    </td>
-                    <td className="py-3 px-4 text-center">
-                      <button
-                        onClick={() => handleDelete(med.id)}
-                        className="text-red-500 hover:text-red-700 p-1"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </td>
+      {(failure || error) && <Alert>{failure || error?.message}</Alert>}
+      {!data && loading ? (
+        <Spinner />
+      ) : (
+        data && (
+          <>
+            <p className="text-sm text-gray-500">
+              {data.pagination.total.toLocaleString('en-IN')} {t('public.medicines', lang)}
+            </p>
+            <div className="overflow-x-auto rounded-xl border bg-white">
+              <table className="w-full text-sm">
+                <thead className="bg-gray-50 text-left text-gray-600">
+                  <tr>
+                    <th className="px-3 py-2">{t('public.brand_name', lang)}</th>
+                    {hospital && <th className="px-3 py-2">{t('public.generic_name', lang)}</th>}
+                    <th className="px-3 py-2">{t('public.manufacturer', lang)}</th>
+                    <th className="px-3 py-2 text-right">{t('public.quantity', lang)}</th>
+                    {hospital && <th className="px-3 py-2 text-right">{t('public.ptr', lang)} / {t('public.ptc', lang)}</th>}
+                    <th className="px-3 py-2">{t('public.stock_status', lang)}</th>
+                    <th className="px-3 py-2"><span className="sr-only">Actions</span></th>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* Pagination */}
-      {totalPages > 1 && (
-        <div className="flex items-center justify-center gap-2 mt-6">
-          <button onClick={() => setPage(Math.max(1, page - 1))} disabled={page === 1} className="btn-secondary text-sm disabled:opacity-50">
-            ← {lang === 'hi' ? 'पिछला' : 'Prev'}
-          </button>
-          <span className="text-sm text-gray-600">{page} / {totalPages}</span>
-          <button onClick={() => setPage(Math.min(totalPages, page + 1))} disabled={page === totalPages} className="btn-secondary text-sm disabled:opacity-50">
-            {lang === 'hi' ? 'अगला' : 'Next'} →
-          </button>
-        </div>
+                </thead>
+                <tbody className="divide-y">
+                  {data.stock.length === 0 && (
+                    <tr>
+                      <td colSpan={7} className="py-8 text-center text-gray-500">
+                        {query ? t('public.no_results', lang) : L('No medicines yet. Import an Excel file or add one.', 'अभी कोई दवा नहीं है।')}
+                      </td>
+                    </tr>
+                  )}
+                  {data.stock.map((med) => (
+                    <tr key={med.id}>
+                      <td className="px-3 py-2 font-medium">{med.brand_name}</td>
+                      {hospital && <td className="px-3 py-2 text-gray-600">{med.generic_name ?? med.generic_salt ?? '-'}</td>}
+                      <td className="px-3 py-2 text-gray-600">{med.manufacturer}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{med.quantity ?? '-'}</td>
+                      {hospital && <td className="px-3 py-2 text-right tabular-nums">{med.ptr ?? '-'} / {med.ptc ?? '-'}</td>}
+                      <td className="px-3 py-2">
+                        <button
+                          type="button"
+                          onClick={() => toggle(med)}
+                          className={med.stock_status === 'In Stock' ? 'badge-green' : 'badge-red'}
+                          title={L('Tap to change', 'बदलने के लिए दबाएँ')}
+                        >
+                          {med.stock_status === 'In Stock' ? t('public.in_stock', lang) : t('public.out_of_stock', lang)}
+                        </button>
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 text-right">
+                        <button type="button" onClick={() => setEditing(med)} className="p-1 text-gray-500 hover:text-primary-600" aria-label={`Edit ${med.brand_name}`}>
+                          <Pencil className="h-4 w-4" />
+                        </button>
+                        <button type="button" onClick={() => remove(med)} className="p-1 text-gray-500 hover:text-red-600" aria-label={`Delete ${med.brand_name}`}>
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <Pager pagination={data.pagination} onPage={setPage} lang={lang} />
+          </>
+        )
       )}
 
-      {/* Add Medicine Modal */}
-      {showAddModal && (
-        <AddMedicineModal
-          pharmacy={pharmacy!}
-          onClose={() => setShowAddModal(false)}
-          onAdded={() => { fetchStock(); setShowAddModal(false); }}
-          lang={lang}
+      {editing && (
+        <MedicineModal
+          medicine={editing === 'new' ? undefined : editing}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null);
+            changed();
+          }}
         />
       )}
     </div>
   );
 }
 
-function AddMedicineModal({
-  pharmacy,
+function MedicineModal({
+  medicine,
   onClose,
-  onAdded,
-  lang,
+  onSaved,
 }: {
-  pharmacy: Pharmacy;
+  medicine?: MedicineStock;
   onClose: () => void;
-  onAdded: () => void;
-  lang: Language;
+  onSaved: () => void;
 }) {
-  const [form, setForm] = useState({
-    brand_name: '',
-    generic_name: '',
-    generic_salt: '',
-    manufacturer: '',
-    stock_status: 'In Stock' as 'In Stock' | 'Out of Stock',
-    quantity: 0,
-    mrp: 0,
-    ptr: 0,
-    ptc: 0,
-  });
-  const [saving, setSaving] = useState(false);
+  const { pharmacy, lang } = useOwner();
+  const L = (en: string, hi: string) => (lang === 'hi' ? hi : en);
+  const hospital = pharmacy.is_hospital === 1;
+  const [form, setForm] = useState(() => toForm(medicine));
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [failure, setFailure] = useState('');
+  const [busy, setBusy] = useState(false);
 
-  const handleSave = async () => {
-    if (!form.brand_name || !form.manufacturer) return;
-    setSaving(true);
-    const token = localStorage.getItem('pharma_token');
-
+  const save = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setErrors({});
+    setFailure('');
     try {
-      const res = await fetch('/api/stock', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(form),
-      });
-
-      if (res.ok) onAdded();
-    } catch (err) {
-      console.error('Add medicine failed:', err);
+      await api(medicine ? `/api/stock/${medicine.id}` : '/api/stock', { method: medicine ? 'PUT' : 'POST', body: form });
+      onSaved();
+    } catch (e) {
+      if (e instanceof ClientError) setErrors(e.fields);
+      setFailure(errorMessage(e));
+      setBusy(false);
     }
-    setSaving(false);
   };
 
+  const input = (key: keyof StockForm, label: string, options: { required?: boolean; numeric?: boolean } = {}) => (
+    <Field label={label} error={errors[key]} required={options.required}>
+      {(id) => (
+        <input
+          id={id}
+          className="input-field"
+          value={form[key]}
+          onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))}
+          required={options.required}
+          inputMode={options.numeric ? 'decimal' : undefined}
+          type={options.numeric ? 'number' : 'text'}
+          min={options.numeric ? 0 : undefined}
+          step={options.numeric ? 'any' : undefined}
+        />
+      )}
+    </Field>
+  );
+
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-xl shadow-xl max-w-md w-full p-6">
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-lg font-semibold">
-            {lang === 'hi' ? 'नई दवा जोड़ें' : 'Add New Medicine'}
-          </h2>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600">
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-
-        <div className="space-y-3">
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">{t('public.brand_name', lang)}*</label>
-            <input
-              type="text"
-              value={form.brand_name}
-              onChange={(e) => setForm({ ...form, brand_name: e.target.value })}
-              className="input-field"
-              placeholder="e.g. Dolo 650"
-            />
-          </div>
-
-          {pharmacy.is_hospital === 1 && (
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">{t('public.generic_name', lang)}</label>
-              <input
-                type="text"
-                value={form.generic_name}
-                onChange={(e) => setForm({ ...form, generic_name: e.target.value })}
-                className="input-field"
-                placeholder="e.g. Paracetamol"
-              />
-            </div>
-          )}
-
-          {pharmacy.is_hospital === 1 && (
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">{t('public.generic_salt', lang)}</label>
-              <input
-                type="text"
-                value={form.generic_salt}
-                onChange={(e) => setForm({ ...form, generic_salt: e.target.value })}
-                className="input-field"
-                placeholder="e.g. 650mg Tablet"
-              />
-            </div>
-          )}
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">{t('public.manufacturer', lang)}*</label>
-            <input
-              type="text"
-              value={form.manufacturer}
-              onChange={(e) => setForm({ ...form, manufacturer: e.target.value })}
-              className="input-field"
-              placeholder="e.g. Micro Labs"
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">{t('public.quantity', lang)}</label>
-              <input
-                type="number"
-                value={form.quantity}
-                onChange={(e) => setForm({ ...form, quantity: parseInt(e.target.value) || 0 })}
-                className="input-field"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">{t('public.stock_status', lang)}</label>
-              <select
-                value={form.stock_status}
-                onChange={(e) => setForm({ ...form, stock_status: e.target.value as any })}
-                className="input-field"
-              >
+    <Modal title={medicine ? L('Edit medicine', 'दवा संपादित करें') : L('Add medicine', 'दवा जोड़ें')} onClose={onClose}>
+      <form onSubmit={save} className="space-y-4">
+        {failure && <Alert>{failure}</Alert>}
+        <div className="grid gap-3 sm:grid-cols-2">
+          {input('brand_name', t('public.brand_name', lang), { required: true })}
+          {input('manufacturer', t('public.manufacturer', lang), { required: true })}
+          {hospital && input('generic_name', t('public.generic_name', lang))}
+          {hospital && input('generic_salt', t('public.generic_salt', lang))}
+          {input('quantity', t('public.quantity', lang), { numeric: true })}
+          <Field label={t('public.stock_status', lang)}>
+            {(id) => (
+              <select id={id} className="input-field" value={form.stock_status} onChange={(e) => setForm((f) => ({ ...f, stock_status: e.target.value }))}>
                 <option value="In Stock">{t('public.in_stock', lang)}</option>
                 <option value="Out of Stock">{t('public.out_of_stock', lang)}</option>
               </select>
-            </div>
-          </div>
-
-          {pharmacy.is_hospital === 1 && (
-            <div className="grid grid-cols-3 gap-3">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">{t('public.mrp', lang)} (₹)</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  value={form.mrp}
-                  onChange={(e) => setForm({ ...form, mrp: parseFloat(e.target.value) || 0 })}
-                  className="input-field"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">{t('public.ptr', lang)} (₹)</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  value={form.ptr}
-                  onChange={(e) => setForm({ ...form, ptr: parseFloat(e.target.value) || 0 })}
-                  className="input-field"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">{t('public.ptc', lang)} (₹)</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  value={form.ptc}
-                  onChange={(e) => setForm({ ...form, ptc: parseFloat(e.target.value) || 0 })}
-                  className="input-field"
-                />
-              </div>
-            </div>
-          )}
+            )}
+          </Field>
+          {input('mrp', `${t('public.mrp', lang)} (₹)`, { numeric: true })}
+          {hospital && input('ptr', `${t('public.ptr', lang)} (₹)`, { numeric: true })}
+          {hospital && input('ptc', `${t('public.ptc', lang)} (₹)`, { numeric: true })}
         </div>
-
-        <div className="flex items-center gap-3 mt-6">
-          <button onClick={handleSave} disabled={saving} className="btn-primary flex-1">
-            {saving ? 'Saving...' : t('admin.save', lang)}
-          </button>
-          <button onClick={onClose} className="btn-secondary flex-1">
-            {t('admin.cancel', lang)}
-          </button>
+        <div className="flex justify-end gap-2">
+          <button type="button" className="btn-secondary" onClick={onClose}>{t('admin.cancel', lang)}</button>
+          <button type="submit" className="btn-primary" disabled={busy}>{busy ? t('common.loading', lang) : t('admin.save', lang)}</button>
         </div>
-      </div>
-    </div>
+      </form>
+    </Modal>
   );
 }

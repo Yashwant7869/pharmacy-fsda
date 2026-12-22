@@ -1,27 +1,47 @@
 #:schema node_modules/wrangler/config-schema.json
+# Cloudflare Workers (via @opennextjs/cloudflare). See README.md for setup.
 name = "up-fsda-pharmacy"
-compatibility_date = "2024-12-18"
-compatibility_flags = ["nodejs_compat"]
-pages_build_output_dir = ".vercel/output/static"
-# Note: Run `npx @cloudflare/next-on-pages` to generate this output
+main = ".open-next/worker.js"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
 
-# D1 Database Binding
+[assets]
+directory = ".open-next/assets"
+binding = "ASSETS"
+
+[[services]]
+binding = "WORKER_SELF_REFERENCE"
+service = "up-fsda-pharmacy"
+
 [[d1_databases]]
 binding = "DB"
 database_name = "up-fsda-db"
 database_id = "adca9604-95dc-44bf-8d10-398230a89a24"
+migrations_dir = "migrations"
 
-# R2 Bucket for Image Storage
 [[r2_buckets]]
 binding = "BUCKET"
 bucket_name = "up-fsda-images"
 
-# KV Namespace for Edge Cache
-[[kv_namespaces]]
-binding = "EDGE_CACHE"
-id = "7b30d82fd4434382af0c45231a17872d"
+# Rate limits (per client IP, per Cloudflare location).
+[[ratelimits]]
+name = "LOGIN_LIMITER"
+namespace_id = "1001"
+simple = { limit = 10, period = 60 }
 
-# Environment Variables
+[[ratelimits]]
+name = "PUBLIC_LIMITER"
+namespace_id = "1002"
+simple = { limit = 120, period = 60 }
+
 [vars]
-APP_DOMAIN = "yourdomain.com"
-JWT_SECRET = "fd554fdg8fgf58r4g5dsgx5vg"
+# Your platform domain, e.g. "example.com". Pharmacies get <name>.example.com.
+# While it is empty, every host shows the platform and public pages live at /tenant/<name>.
+APP_DOMAIN = ""
+
+[observability]
+enabled = true
+
+# Production routes (uncomment after adding the domain to Cloudflare).
+# "*/*" also covers pharmacies' own domains (Cloudflare for SaaS).
+# routes = [{ pattern = "*/*", zone_name = "example.com" }]

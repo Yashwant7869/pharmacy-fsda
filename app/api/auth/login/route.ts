@@ -1,124 +1,58 @@
-import { NextRequest } from 'next/server';
-import { signJWT, verifyPassword, extractToken } from '@/lib/auth';
-import { jsonResponse, errorResponse, checkRateLimit } from '@/lib/utils';
-import { CloudflareEnv } from '@/cloudflare-types';
+import { ApiError, clientIp, json, rateLimit, readJson, route } from '@/lib/server/http';
+import { DUMMY_HASH, hashPassword, verifyPassword } from '@/lib/server/password';
+import { createSession, parsePortal } from '@/lib/server/session';
+import { cleanText, normalizeEmail, normalizePhone } from '@/lib/validation';
 
-export const runtime = 'edge';
+/** One message for every failure, so nobody can probe which accounts exist. */
+const FAILED = 'Wrong email/phone or password. After 5 failed attempts an account is locked for 15 minutes.';
 
-export async function POST(request: NextRequest) {
-  const env = (request as any).__cloudflare__?.env as CloudflareEnv | undefined;
-  if (!env || !env.DB || !env.EDGE_CACHE || !env.JWT_SECRET) {
-    return errorResponse(
-      'Cloudflare bindings are unavailable. Run with Wrangler Pages or deploy to Cloudflare.',
-      503
-    );
+export const POST = route(async (request, { env }) => {
+  const body = await readJson(request, 5_000);
+  const portal = parsePortal(body.portal);
+  const identifier = cleanText(body.identifier);
+  const password = typeof body.password === 'string' ? body.password : '';
+  if (!identifier || !password || password.length > 128) {
+    throw new ApiError(400, 'Enter your email or mobile number and password');
   }
-  
-  try {
-    // Rate limiting
-    const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
-    const rateLimited = await checkRateLimit(env.EDGE_CACHE, `login:${ip}`, 5, 60);
-    if (!rateLimited) {
-      return errorResponse('Too many login attempts. Try again after 1 minute.', 429);
-    }
+  await rateLimit(env.LOGIN_LIMITER, `login:${clientIp(request)}`);
 
-    const { email, phone, password } = await request.json();
+  const email = normalizeEmail(identifier);
+  const phone = email ? null : normalizePhone(identifier);
+  const user =
+    email || phone
+      ? await env.DB.prepare(
+          `SELECT id, password_hash, role, must_change_password, IFNULL(locked_until > datetime('now'), 0) AS locked
+           FROM users WHERE ${email ? 'email' : 'phone'} = ?`,
+        )
+          .bind(email ?? phone)
+          .first<{ id: number; password_hash: string; role: string; must_change_password: number; locked: number }>()
+      : null;
 
-    if (!password || (!email && !phone)) {
-      return errorResponse('Email/phone and password are required');
-    }
-
-    const db = env.DB;
-
-    // Find user by email or phone
-    let user;
-    if (email) {
-      user = await db.prepare('SELECT * FROM users WHERE email = ?').bind(email).first();
-    } else {
-      user = await db.prepare('SELECT * FROM users WHERE phone = ?').bind(phone).first();
-    }
-
-    if (!user) {
-      return errorResponse('Invalid credentials', 401);
-    }
-
-    // Verify password
-    const validPassword = await verifyPassword(password, (user as any).password_hash);
-    if (!validPassword) {
-      return errorResponse('Invalid credentials', 401);
-    }
-
-    // Generate JWT
-    const token = await signJWT(
-      {
-        userId: (user as any).id,
-        pharmacyId: (user as any).pharmacy_id,
-        role: (user as any).role,
-        email: (user as any).email,
-        phone: (user as any).phone,
-      },
-      env.JWT_SECRET
-    );
-
-    // Get pharmacy info if owner
-    let pharmacy = null;
-    if ((user as any).pharmacy_id) {
-      pharmacy = await db
-        .prepare('SELECT * FROM pharmacies WHERE id = ?')
-        .bind((user as any).pharmacy_id)
-        .first();
-    }
-
-    return jsonResponse({
-      token,
-      user: {
-        id: (user as any).id,
-        email: (user as any).email,
-        phone: (user as any).phone,
-        role: (user as any).role,
-        pharmacy_id: (user as any).pharmacy_id,
-      },
-      pharmacy,
-    });
-  } catch (error) {
-    console.error('Login error:', error);
-    return errorResponse('Internal server error', 500);
+  const { ok, needsRehash } = await verifyPassword(password, user?.password_hash ?? DUMMY_HASH);
+  if (!user || user.role !== portal || user.locked) throw new ApiError(401, FAILED);
+  if (!ok) {
+    await env.DB.prepare(
+      `UPDATE users SET
+         failed_logins = CASE WHEN locked_until <= datetime('now') THEN 1 ELSE failed_logins + 1 END,
+         locked_until = CASE
+           WHEN locked_until <= datetime('now') THEN NULL
+           WHEN failed_logins + 1 >= 5 THEN datetime('now', '+15 minutes')
+           ELSE locked_until
+         END
+       WHERE id = ?`,
+    )
+      .bind(user.id)
+      .run();
+    throw new ApiError(401, FAILED);
   }
-}
 
-export async function GET(request: NextRequest) {
-  const env = (request as any).__cloudflare__?.env as CloudflareEnv | undefined;
-  if (!env || !env.DB || !env.JWT_SECRET) {
-    return errorResponse(
-      'Cloudflare bindings are unavailable. Run with Wrangler Pages or deploy to Cloudflare.',
-      503
-    );
-  }
-  
-  try {
-    const token = extractToken(request);
-    if (!token) {
-      return errorResponse('Not authenticated', 401);
-    }
+  const upgraded = needsRehash ? await hashPassword(password) : null;
+  await env.DB.prepare(
+    'UPDATE users SET failed_logins = 0, locked_until = NULL, password_hash = COALESCE(?, password_hash) WHERE id = ?',
+  )
+    .bind(upgraded, user.id)
+    .run();
 
-    const { verifyJWT } = await import('@/lib/auth');
-    const payload = await verifyJWT(token, env.JWT_SECRET);
-    if (!payload) {
-      return errorResponse('Invalid or expired token', 401);
-    }
-
-    // Get fresh user data
-    const user = await env.DB
-      .prepare('SELECT id, email, phone, role, pharmacy_id FROM users WHERE id = ?')
-      .bind(payload.userId)
-      .first();
-
-    if (!user) {
-      return errorResponse('User not found', 404);
-    }
-
-    return jsonResponse({ user });
-  } catch (error) {
-    return errorResponse('Internal server error', 500);
-  }
-}
+  const setCookie = await createSession(env, user.id, portal);
+  return json({ mustChangePassword: user.must_change_password === 1 }, 200, { 'Set-Cookie': setCookie });
+});
