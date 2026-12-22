@@ -1,4 +1,9 @@
-/** Decides what a request's Host header points at: the platform or a pharmacy's page. */
+/**
+ * Decides what a request's Host header points at: the platform or a pharmacy's page.
+ *
+ * The free *.workers.dev address always shows the platform, with public pages at
+ * /tenant/<name>. A platform domain (APP_DOMAIN) and pharmacies' own domains are optional.
+ */
 
 export type HostInfo =
   | { kind: 'platform' }
@@ -18,6 +23,7 @@ export function configuredDomain(value: string | undefined): string {
   return PLACEHOLDER_DOMAINS.has(domain) ? '' : domain;
 }
 
+/** `custom` hosts may belong to nobody; without APP_DOMAIN the middleware checks the database. */
 export function classifyHost(
   hostHeader: string,
   appDomainValue: string | undefined,
@@ -28,7 +34,6 @@ export function classifyHost(
   const isLocal = !host || host === 'localhost' || host.startsWith('[') || /^\d{1,3}(\.\d{1,3}){3}$/.test(host);
 
   if (
-    !appDomain ||
     isLocal ||
     host === appDomain ||
     host.endsWith('.workers.dev') ||
@@ -37,7 +42,7 @@ export function classifyHost(
     return { kind: 'platform' };
   }
 
-  if (host.endsWith(`.${appDomain}`)) {
+  if (appDomain && host.endsWith(`.${appDomain}`)) {
     const label = host.slice(0, -(appDomain.length + 1));
     return PLATFORM_LABELS.has(label) ? { kind: 'platform' } : { kind: 'tenant', subdomain: label };
   }

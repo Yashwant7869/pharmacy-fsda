@@ -5,7 +5,7 @@ import { ExternalLink, KeyRound, Pencil, Plus, Search, Trash2 } from 'lucide-rea
 import PharmacyFields, { toPharmacyForm } from '@/components/pharmacy/PharmacyFields';
 import Credentials from '@/components/superadmin/Credentials';
 import { Alert, Field, Modal, Pager, Spinner } from '@/components/ui/basics';
-import { ClientError, api, errorMessage } from '@/lib/client/api';
+import { ClientError, api, errorMessage, pageUrl } from '@/lib/client/api';
 import { useDebounced, useResource } from '@/lib/client/hooks';
 import { daysSince, formatDate, isStockOverdue } from '@/lib/dates';
 import type { AdminPharmacyRow, Pagination } from '@/types';
@@ -112,12 +112,12 @@ export default function SuperAdminPharmaciesPage() {
                         {p.name} {p.is_hospital === 1 && <span className="badge bg-violet-100 text-violet-800">Hospital</span>}
                       </p>
                       <a
-                        href={p.public_url ?? `/tenant/${p.subdomain}`}
+                        href={pageUrl(p.public_url, p.subdomain)}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-1 break-all text-xs text-primary-700"
                       >
-                        {p.public_url?.replace('https://', '') ?? `/tenant/${p.subdomain}`}
+                        {pageUrl(p.public_url, p.subdomain).replace(/^https?:\/\//, '')}
                         <ExternalLink className="h-3 w-3" aria-hidden />
                       </a>
                       <p className="text-xs text-gray-500">{p.drug_license_no}</p>

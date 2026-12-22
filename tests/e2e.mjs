@@ -9,6 +9,8 @@
  * BASE_URL overrides http://localhost:8787.
  */
 import assert from 'node:assert/strict';
+import http from 'node:http';
+import https from 'node:https';
 
 const BASE = (process.env.BASE_URL ?? 'http://localhost:8787').replace(/\/$/, '');
 const run = String(Date.now()).slice(-8);
@@ -40,6 +42,18 @@ function client(ip = `10.${Math.floor(Math.random() * 250)}.${Math.floor(Math.ra
     const data = type.includes('json') ? await response.json() : await response.text();
     return { status: response.status, data, headers: response.headers };
   };
+}
+
+/** Opens a page as if the server were reached through another domain (fetch cannot set Host). */
+function visit(host, path) {
+  return new Promise((resolve, reject) => {
+    const { request } = BASE.startsWith('https:') ? https : http;
+    request(BASE + path, { headers: { Host: host } }, (response) => {
+      let body = '';
+      response.setEncoding('utf8').on('data', (chunk) => (body += chunk));
+      response.on('end', () => resolve({ status: response.statusCode, body }));
+    }).on('error', reject).end();
+  });
 }
 
 const results = [];
@@ -301,12 +315,34 @@ await check('photo upload accepts images only and serves them safely', async () 
   assert.equal((await anon(next.data.url, { raw: true })).status, 200);
 });
 
-await check('custom domains need APP_DOMAIN', async () => {
-  const res = await admin('/api/superadmin/custom-domain', {
-    method: 'POST',
-    body: { pharmacy_id: shopId, custom_domain: 'rx.example.com' },
-  });
-  assert.equal(res.status, 409);
+await check('a pharmacy can add its own domain and return to the free address', async () => {
+  const domain = `rx.e2e-${run}.in`;
+  const page = `/tenant/${newShop.subdomain}`;
+  const set = (method, body) => admin('/api/superadmin/custom-domain', { method, body: { pharmacy_id: shopId, ...body } });
+  const at = (path) => visit(domain, path);
+  const superadminLogin = '/superadmin/login';
+
+  assert.equal((await anon('/api/superadmin/custom-domain')).status, 401);
+  assert.equal((await admin('/api/superadmin/custom-domain')).data.app_domain, null, 'run these tests without APP_DOMAIN');
+  assert.equal((await shop('/api/pharmacy')).data.publicUrl, null, 'starts on the free address');
+  assert.equal((await at(superadminLogin)).status, 200, 'an unassigned domain shows the platform');
+  assert.equal((await set('POST', { custom_domain: new URL(BASE).hostname })).status, 400);
+
+  const added = await set('POST', { custom_domain: `https://${domain}/` });
+  assert.equal(added.status, 200, JSON.stringify(added.data));
+  const home = await at('/');
+  assert.equal(home.status, 200);
+  assert.match(home.body, /<title>Pharmacy information/);
+  assert.equal((await at(superadminLogin)).status, 404);
+  assert.equal((await at('/admin/login')).status, 200);
+  assert.equal((await anon(`/api/public/pharmacy?domain=${domain}`)).data.pharmacy.id, shopId);
+  assert.equal((await shop('/api/pharmacy')).data.publicUrl, `https://${domain}`);
+  assert.equal((await anon(page)).status, 200, 'the free address keeps working');
+
+  assert.equal((await set('DELETE')).status, 200);
+  assert.equal((await shop('/api/pharmacy')).data.publicUrl, null);
+  assert.equal((await at(superadminLogin)).status, 200);
+  assert.equal((await anon(page)).status, 200);
 });
 
 await check('pausing hides the public page', async () => {

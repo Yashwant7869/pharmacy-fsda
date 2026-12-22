@@ -5,7 +5,7 @@ import { Camera, Trash2, Upload } from 'lucide-react';
 import { useOwner } from '@/components/admin/OwnerContext';
 import PharmacyFields, { toPharmacyForm } from '@/components/pharmacy/PharmacyFields';
 import { Alert } from '@/components/ui/basics';
-import { ClientError, api, errorMessage } from '@/lib/client/api';
+import { ClientError, api, errorMessage, pageUrl } from '@/lib/client/api';
 import { t } from '@/lib/i18n';
 
 /** Shrinks a photo in the browser so uploads stay small (falls back to JPEG). */
@@ -119,7 +119,7 @@ export default function AdminProfilePage() {
         </div>
         <div className="ml-auto text-sm text-gray-600">
           <p className="text-xs text-gray-500">{L('Your web address', 'आपका वेब पता')}</p>
-          <p className="break-all font-medium">{publicUrl ?? `/tenant/${pharmacy.subdomain}`}</p>
+          <p className="break-all font-medium">{pageUrl(publicUrl, pharmacy.subdomain)}</p>
         </div>
       </section>
 

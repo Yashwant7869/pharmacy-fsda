@@ -52,3 +52,8 @@ export async function api<T = unknown>(
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Something went wrong. Please try again.';
 }
+
+/** A pharmacy's public address: its domain if it has one, otherwise the free address this app is running on. */
+export function pageUrl(publicUrl: string | null, subdomain: string): string {
+  return publicUrl ?? `${window.location.origin}/tenant/${subdomain}`;
+}

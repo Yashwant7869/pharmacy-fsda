@@ -3,11 +3,15 @@
 import { useState } from 'react';
 import { ExternalLink, Trash2 } from 'lucide-react';
 import { Alert, Field, Pager, Spinner } from '@/components/ui/basics';
-import { ClientError, api, errorMessage } from '@/lib/client/api';
+import { ClientError, api, errorMessage, pageUrl } from '@/lib/client/api';
 import { useDebounced, useResource } from '@/lib/client/hooks';
 import type { AdminPharmacyRow, Pagination } from '@/types';
 
+const CODE = 'rounded bg-gray-100 px-1.5 py-0.5';
+
 export default function CustomDomainPage() {
+  const platform = useResource<{ app_domain: string | null }>('/api/superadmin/custom-domain');
+  const appDomain = platform.data?.app_domain ?? null;
   const [search, setSearch] = useState('');
   const query = useDebounced(search.trim());
   const found = useResource<{ pharmacies: AdminPharmacyRow[] }>(`/api/superadmin/pharmacies?${new URLSearchParams({ search: query })}`);
@@ -17,7 +21,7 @@ export default function CustomDomainPage() {
   );
   const [pharmacyId, setPharmacyId] = useState('');
   const [domain, setDomain] = useState('');
-  const [result, setResult] = useState<{ custom_domain: string; cname_target: string } | null>(null);
+  const [result, setResult] = useState<{ custom_domain: string } | null>(null);
   const [error, setError] = useState('');
   const [fields, setFields] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -38,8 +42,11 @@ export default function CustomDomainPage() {
     setBusy(false);
   };
 
+  /** The address a pharmacy has without its own domain. */
+  const fallbackUrl = (p: AdminPharmacyRow) => pageUrl(appDomain && `https://${p.subdomain}.${appDomain}`, p.subdomain);
+
   const remove = async (p: AdminPharmacyRow) => {
-    if (!window.confirm(`Remove ${p.custom_domain} from ${p.name}? Also delete the custom hostname in Cloudflare.`)) return;
+    if (!window.confirm(`Remove ${p.custom_domain} from ${p.name}? The page goes back to ${fallbackUrl(p)}, and QR posters printed with ${p.custom_domain} stop working. Also remove the domain in Cloudflare.`)) return;
     setError('');
     try {
       await api('/api/superadmin/custom-domain', { method: 'DELETE', body: { pharmacy_id: p.id } });
@@ -54,9 +61,17 @@ export default function CustomDomainPage() {
     <div className="space-y-5">
       <h1 className="text-2xl font-bold">Custom domains</h1>
       <p className="text-sm text-gray-600">
-        For clients who want their own address such as rx.cityhospital.com (Cloudflare for SaaS, see the README).
-        Customers point a subdomain at us with a CNAME; bare domains like cityhospital.com are not supported.
+        Optional. Every pharmacy already has a working address; add a domain only when a client wants their own, such
+        as rx.cityhospital.com. The old address and its QR codes keep working.
       </p>
+      {platform.error && <Alert>{platform.error.message}</Alert>}
+      {platform.data && (
+        <Alert kind="info">
+          {appDomain
+            ? `Pharmacies without their own domain use <name>.${appDomain}.`
+            : `Pharmacies without their own domain use the free address ${pageUrl(null, '<name>')}.`}
+        </Alert>
+      )}
 
       <form onSubmit={submit} className="card space-y-4">
         <div className="grid gap-4 md:grid-cols-3">
@@ -83,18 +98,32 @@ export default function CustomDomainPage() {
 
       {result && (
         <section className="card space-y-3 text-sm">
-          <Alert kind="success">{result.custom_domain} is saved. Finish these two steps:</Alert>
-          <ol className="list-inside list-decimal space-y-2">
-            <li>
-              The client adds this DNS record:{' '}
-              <code className="rounded bg-gray-100 px-1.5 py-0.5">{result.custom_domain} CNAME {result.cname_target}</code>
-            </li>
-            <li>
-              In the Cloudflare dashboard open your domain → SSL/TLS → Custom Hostnames → Add Custom Hostname, and enter{' '}
-              <code className="rounded bg-gray-100 px-1.5 py-0.5">{result.custom_domain}</code>. The certificate is issued once
-              the CNAME is live.
-            </li>
-          </ol>
+          <Alert kind="success">{result.custom_domain} is saved. Connect it in Cloudflare to make it live:</Alert>
+          <div>
+            <h2 className="mb-2 font-semibold">If the domain is in your Cloudflare account (free, also works for cityhospital.com)</h2>
+            <ol className="list-inside list-decimal space-y-2">
+              <li>Not there yet? Cloudflare → Domains → Onboard a domain, then set the nameservers it shows at the registrar.</li>
+              <li>
+                Workers &amp; Pages → up-fsda-pharmacy → Settings → Domains &amp; Routes → Add → Custom Domain, and enter{' '}
+                <code className={CODE}>{result.custom_domain}</code>. Cloudflare adds the DNS record and HTTPS.
+              </li>
+            </ol>
+          </div>
+          {appDomain && (
+            <div>
+              <h2 className="mb-2 font-semibold">If the client manages the DNS (subdomains only)</h2>
+              <ol className="list-inside list-decimal space-y-2">
+                <li>
+                  The client adds this DNS record: <code className={CODE}>{result.custom_domain} CNAME cname.{appDomain}</code>
+                </li>
+                <li>
+                  In Cloudflare open {appDomain} → SSL/TLS → Custom Hostnames → Add Custom Hostname, and enter{' '}
+                  <code className={CODE}>{result.custom_domain}</code>.
+                </li>
+              </ol>
+            </div>
+          )}
+          <p className="text-gray-600">Open the domain once before printing a new QR poster.</p>
         </section>
       )}
 
@@ -113,6 +142,7 @@ export default function CustomDomainPage() {
                   <a href={`https://${p.custom_domain}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-primary-700">
                     {p.custom_domain} <ExternalLink className="h-3 w-3" aria-hidden />
                   </a>
+                  <p className="break-all text-xs text-gray-500">Also works: {fallbackUrl(p)}</p>
                 </div>
                 <button type="button" onClick={() => remove(p)} className="p-1.5 text-gray-500 hover:text-red-600" aria-label={`Remove ${p.custom_domain}`}>
                   <Trash2 className="h-4 w-4" />

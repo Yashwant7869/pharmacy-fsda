@@ -7,7 +7,7 @@ declare global {
     BUCKET: R2Bucket;
     LOGIN_LIMITER?: RateLimit;
     PUBLIC_LIMITER?: RateLimit;
-    /** Platform domain; pharmacies get <name>.APP_DOMAIN. Empty until configured. */
+    /** Optional platform domain; pharmacies then get <name>.APP_DOMAIN. Empty = free address. */
     APP_DOMAIN?: string;
     /** Extra comma-separated host suffixes that show the platform (e.g. preview hosts). */
     PLATFORM_HOSTS?: string;

@@ -37,24 +37,52 @@ npm run test:e2e         # terminal 2: auth, permissions, stock import, uploads 
 
 ## Deploy
 
-Use a domain dedicated to this app: the `*/*` route sends every request for that domain to the Worker.
+No domain is needed. The app runs on the free address Cloudflare gives every Worker; domains can be added whenever they
+are wanted.
 
 1. `npx wrangler login`
 2. `wrangler.toml` already names the existing database. On a new account, run `npx wrangler d1 create up-fsda-db`
    (paste the `database_id`) and `npx wrangler r2 bucket create up-fsda-images`.
-3. In `wrangler.toml`, set `APP_DOMAIN = "example.com"` (your domain) and uncomment `routes` with the same `zone_name`.
-4. In Cloudflare DNS add two **proxied** records: `AAAA @ 100::` and `AAAA * 100::`.
-5. `npm run db:migrate`
-6. `npm run deploy`
-7. `npm run create-admin -- --remote --email you@example.com`, then sign in at `/superadmin/login` with the printed
+3. `npm run db:migrate`
+4. `npm run deploy` prints the address: `https://up-fsda-pharmacy.<your-account>.workers.dev`
+5. `npm run create-admin -- --remote --email you@example.com`, then sign in at `/superadmin/login` with the printed
    temporary password.
 
-Pharmacies are then at `https://<name>.example.com`. While `APP_DOMAIN` is empty the app still works, with public pages
-at `/tenant/<name>`. Don't print QR posters until the real domain is set.
+| | Public page address | When |
+| --- | --- | --- |
+| Free | `up-fsda-pharmacy.<your-account>.workers.dev/tenant/<name>` | Always works |
+| A pharmacy's own domain | `rx.cityhospital.com` or `cityhospital.com` | One client wants their own address |
+| Platform domain | `<name>.example.com` | You want short addresses for every pharmacy |
 
-### Custom domains (Cloudflare for SaaS)
+QR posters printed with the free address keep working after a domain is added. They stop working if you change the
+Worker's name, the account's workers.dev subdomain or the pharmacy's subdomain, or turn off `workers_dev`.
 
-Once per account:
+### Add a pharmacy's own domain
+
+1. Super admin → Custom domains: choose the pharmacy and enter the domain.
+2. The domain must be in your Cloudflare account (its Free plan is enough): **Domains → Onboard a domain**, then set the
+   nameservers it shows at the registrar.
+3. **Workers & Pages → up-fsda-pharmacy → Settings → Domains & Routes → Add → Custom Domain**: enter the same domain.
+   Cloudflare adds the DNS record and HTTPS.
+
+No deploy is needed. To undo it, remove the domain in both places; the pharmacy returns to its previous address.
+
+### Add a platform domain
+
+Use a domain dedicated to this app: the `*/*` route sends every request for that domain to the Worker.
+
+1. In `wrangler.toml`, set `APP_DOMAIN = "example.com"` (your domain) and uncomment `routes` with the same `zone_name`.
+   Leave `workers_dev = true`.
+2. In Cloudflare DNS add two **proxied** records: `AAAA @ 100::` and `AAAA * 100::`.
+3. `npm run deploy`
+
+Every pharmacy is then also at `https://<name>.example.com`, and new QR posters use that address. To undo it, empty
+`APP_DOMAIN`, comment out `routes`, deploy, and delete the route in Cloudflare; posters printed with `example.com` stop
+working.
+
+### Client domains that stay outside your Cloudflare account (Cloudflare for SaaS)
+
+Needs a platform domain. Once per account:
 
 1. DNS: add a proxied `AAAA cname 100::` record.
 2. **SSL/TLS → Custom Hostnames**: enable it and set the fallback origin to `cname.example.com`.
@@ -63,7 +91,7 @@ Once per account:
 
 For each client: attach the domain under Super admin → Custom domains, ask them to add
 `rx.theirdomain.com CNAME cname.example.com`, then add it under Custom Hostnames. Bare domains such as
-`theirdomain.com` are not supported. 100 custom hostnames are included free.
+`theirdomain.com` do not work this way. 100 custom hostnames are included free.
 
 ## Upgrading from the previous version
 

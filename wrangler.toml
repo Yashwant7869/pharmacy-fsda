@@ -5,6 +5,10 @@ main = ".open-next/worker.js"
 compatibility_date = "2026-12-01"
 compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
 
+# Free address: https://up-fsda-pharmacy.<your-account>.workers.dev
+# Keep this on after adding a domain, or QR codes printed with the free address stop working.
+workers_dev = true
+
 [assets]
 directory = ".open-next/assets"
 binding = "ASSETS"
@@ -35,13 +39,13 @@ namespace_id = "1002"
 simple = { limit = 120, period = 60 }
 
 [vars]
-# Your platform domain, e.g. "example.com". Pharmacies get <name>.example.com.
-# While it is empty, every host shows the platform and public pages live at /tenant/<name>.
+# Optional platform domain, e.g. "example.com". Pharmacies then get <name>.example.com.
+# While it is empty the app runs on its free address, with public pages at /tenant/<name>.
 APP_DOMAIN = ""
 
 [observability]
 enabled = true
 
-# Production routes (uncomment after adding the domain to Cloudflare).
+# Only with APP_DOMAIN: uncomment after adding that domain to Cloudflare.
 # "*/*" also covers pharmacies' own domains (Cloudflare for SaaS).
 # routes = [{ pattern = "*/*", zone_name = "example.com" }]
