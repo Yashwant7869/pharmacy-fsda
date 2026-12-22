@@ -104,7 +104,7 @@ export default function CustomDomainPage() {
             <ol className="list-inside list-decimal space-y-2">
               <li>Not there yet? Cloudflare → Domains → Onboard a domain, then set the nameservers it shows at the registrar.</li>
               <li>
-                Workers &amp; Pages → up-fsda-pharmacy → Settings → Domains &amp; Routes → Add → Custom Domain, and enter{' '}
+                Workers &amp; Pages → pharmacy-fsda → Settings → Domains &amp; Routes → Add → Custom Domain, and enter{' '}
                 <code className={CODE}>{result.custom_domain}</code>. Cloudflare adds the DNS record and HTTPS.
               </li>
             </ol>
