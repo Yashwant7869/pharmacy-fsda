@@ -1,11 +1,12 @@
 #:schema node_modules/wrangler/config-schema.json
 # Cloudflare Workers (via @opennextjs/cloudflare). See README.md for setup.
-name = "up-fsda-pharmacy"
+# Must match the Worker name in the Cloudflare dashboard, and "service" below must match it too.
+name = "pharmacy-fsda"
 main = ".open-next/worker.js"
 compatibility_date = "2026-12-01"
 compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
 
-# Free address: https://up-fsda-pharmacy.<your-account>.workers.dev
+# Free address: https://pharmacy-fsda.<your-account>.workers.dev
 # Keep this on after adding a domain, or QR codes printed with the free address stop working.
 workers_dev = true
 
@@ -15,7 +16,7 @@ binding = "ASSETS"
 
 [[services]]
 binding = "WORKER_SELF_REFERENCE"
-service = "up-fsda-pharmacy"
+service = "pharmacy-fsda"
 
 [[d1_databases]]
 binding = "DB"

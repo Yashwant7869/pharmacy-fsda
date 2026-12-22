@@ -44,13 +44,13 @@ are wanted.
 2. `wrangler.toml` already names the existing database. On a new account, run `npx wrangler d1 create up-fsda-db`
    (paste the `database_id`) and `npx wrangler r2 bucket create up-fsda-images`.
 3. `npm run db:migrate`
-4. `npm run deploy` prints the address: `https://up-fsda-pharmacy.<your-account>.workers.dev`
+4. `npm run deploy` prints the address: `https://pharmacy-fsda.<your-account>.workers.dev`
 5. `npm run create-admin -- --remote --email you@example.com`, then sign in at `/superadmin/login` with the printed
    temporary password.
 
 | | Public page address | When |
 | --- | --- | --- |
-| Free | `up-fsda-pharmacy.<your-account>.workers.dev/tenant/<name>` | Always works |
+| Free | `pharmacy-fsda.<your-account>.workers.dev/tenant/<name>` | Always works |
 | A pharmacy's own domain | `rx.cityhospital.com` or `cityhospital.com` | One client wants their own address |
 | Platform domain | `<name>.example.com` | You want short addresses for every pharmacy |
 
@@ -62,7 +62,7 @@ Worker's name, the account's workers.dev subdomain or the pharmacy's subdomain, 
 1. Super admin → Custom domains: choose the pharmacy and enter the domain.
 2. The domain must be in your Cloudflare account (its Free plan is enough): **Domains → Onboard a domain**, then set the
    nameservers it shows at the registrar.
-3. **Workers & Pages → up-fsda-pharmacy → Settings → Domains & Routes → Add → Custom Domain**: enter the same domain.
+3. **Workers & Pages → pharmacy-fsda → Settings → Domains & Routes → Add → Custom Domain**: enter the same domain.
    Cloudflare adds the DNS record and HTTPS.
 
 No deploy is needed. To undo it, remove the domain in both places; the pharmacy returns to its previous address.

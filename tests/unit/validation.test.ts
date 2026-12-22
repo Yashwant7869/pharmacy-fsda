@@ -62,7 +62,7 @@ describe('passwords and addresses', () => {
     expect(customDomainProblem('shop.up.example.in', 'up.example.in')).not.toBeNull();
     expect(customDomainProblem('localhost', 'up.example.in')).not.toBeNull();
     expect(customDomainProblem('cityhospital.in', '')).toBeNull();
-    expect(customDomainProblem('up-fsda-pharmacy.me.workers.dev', '')).not.toBeNull();
+    expect(customDomainProblem('pharmacy-fsda.me.workers.dev', '')).not.toBeNull();
   });
 });
 
